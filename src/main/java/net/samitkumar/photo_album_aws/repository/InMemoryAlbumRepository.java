@@ -25,6 +25,7 @@ public class InMemoryAlbumRepository implements AlbumRepository {
     private final Map<String, Share> shares = new ConcurrentHashMap<>();
     private final Map<UUID, Map<String, String>> metadata = new ConcurrentHashMap<>();
     private final Map<String, String> trash = new ConcurrentHashMap<>();
+    private final Map<String, String> preferences = new ConcurrentHashMap<>();
     private final Set<UUID> deletedAlbums = ConcurrentHashMap.newKeySet();
     private final Set<UUID> purgingAlbums = ConcurrentHashMap.newKeySet();
 
@@ -190,6 +191,14 @@ public class InMemoryAlbumRepository implements AlbumRepository {
         var items = metadata.get(albumId);
         if (items != null) items.keySet().removeIf(key -> key.startsWith(prefix));
     }
+
+    @Override public void putPreference(String key, String json) { preferences.put(key, json); }
+    @Override public Map<String, String> listPreferences(String prefix) {
+        var result = new TreeMap<String, String>();
+        preferences.forEach((key, value) -> { if (key.startsWith(prefix)) result.put(key, value); });
+        return result;
+    }
+    @Override public void deletePreference(String key) { preferences.remove(key); }
 
     @Override public void putTrash(String key, String json) { trash.put(key, json); }
     @Override public Map<String, String> listTrash(String prefix) {

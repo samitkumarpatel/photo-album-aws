@@ -46,11 +46,15 @@ class DynamoDbAlbumRepositoryIntegrationTest extends AlbumRepositoryContract {
         var album = album("Persistent", Instant.now());
         repository.create(album);
         repository.addPhoto(album.id(), photo(Instant.now()));
+        String preset = "PRESET#" + java.util.UUID.randomUUID();
+        repository.putPreference(preset, "saved color look");
 
         var afterRestart = new DynamoDbAlbumRepository(client, enhanced, TestcontainersConfiguration.TABLE);
         var found = afterRestart.findById(album.id()).orElseThrow();
         assertEquals("Persistent", found.name());
         assertEquals(1, found.photos().size());
+        assertEquals("saved color look", afterRestart.listPreferences(preset).get(preset));
+        afterRestart.deletePreference(preset);
     }
 
     @Test

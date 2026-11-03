@@ -32,7 +32,7 @@ Requested 2026-10-11. Implement features in this order, preserving existing uplo
 6. **Photo titles, descriptions and tags:** editable searchable metadata, separate from editor captions burned into exported pixels.
 7. **Duplicate detection:** identify identical uploads and offer cleanup without automatically deleting originals.
 8. **Shared contributions and comments:** explicit contributor permissions, moderation, comments and reactions. Depends on account identity/ownership decisions.
-9. **Editing comparison and presets:** before/after split view and reusable personal presets; preserve current hold-to-compare behavior.
+9. **Editing comparison and presets — implemented locally:** before/after split view and server-stored personal color presets available in single-photo and batch editing; hold-to-compare is retained. Levels, RGB composite Curves, HSL, histogram and selective adjustment masks are also implemented. Selective editing includes brush/gradient/portrait selections, local exposure/warmth/saturation and individual stroke undo. See [the Photoshop-inspired editing plan](photoshop-features-plan.md) for verified scope and later phases.
 10. **Video editing:** trimming, poster selection, audio muting and export while retaining the source.
 11. **Advanced AI tools:** object removal, face grouping and subject search. Select models, execution location and costs before implementation.
     - See [AI features plan](ai-features-plan.md) for the proposed model evaluation, editor workflow, AWS integration and ordered future tasks. Planning only; implementation remains deferred.

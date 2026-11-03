@@ -81,6 +81,11 @@ public interface AlbumRepository {
     java.util.Map<String, String> listMetadata(UUID albumId, String prefix);
     void deleteMetadata(UUID albumId, String prefix);
 
+    /** Preferences for the current single owner, independent of album deletion. Keys are exact on deletion. */
+    void putPreference(String key, String json);
+    java.util.Map<String, String> listPreferences(String prefix);
+    void deletePreference(String key);
+
     /** Recovery records are independent of album partitions and are not listed as albums. */
     void putTrash(String key, String json);
     java.util.Map<String, String> listTrash(String prefix);

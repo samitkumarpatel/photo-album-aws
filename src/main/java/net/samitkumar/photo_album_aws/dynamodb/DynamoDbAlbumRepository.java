@@ -337,6 +337,23 @@ public class DynamoDbAlbumRepository implements AlbumRepository {
         listTrash(prefix).keySet().forEach(key -> metadata.deleteItem(Key.builder().partitionValue("TRASH#" + OWNER).sortValue(key).build()));
     }
 
+    @Override public void putPreference(String key, String json) {
+        var item = new MetadataItem();
+        item.setPk("PREFERENCES#" + OWNER); item.setSk(key); item.setJson(json);
+        metadata.putItem(item);
+    }
+    @Override public Map<String, String> listPreferences(String prefix) {
+        var result = new TreeMap<String, String>();
+        var condition = prefix.isEmpty() ? QueryConditional.keyEqualTo(k -> k.partitionValue("PREFERENCES#" + OWNER))
+                : QueryConditional.sortBeginsWith(Key.builder().partitionValue("PREFERENCES#" + OWNER).sortValue(prefix).build());
+        metadata.query(QueryEnhancedRequest.builder().consistentRead(true).queryConditional(condition).build()).items()
+                .forEach(item -> result.put(item.getSk(), item.getJson()));
+        return result;
+    }
+    @Override public void deletePreference(String key) {
+        metadata.deleteItem(Key.builder().partitionValue("PREFERENCES#" + OWNER).sortValue(key).build());
+    }
+
     /* ---------- helpers ---------- */
 
     private record Partition(AlbumItem album, List<PhotoItem> photos) {

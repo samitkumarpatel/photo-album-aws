@@ -177,6 +177,30 @@ class AlbumOrganizationTests {
         organization.purge(deleted.id()); assertTrue(organization.trash().isEmpty());
     }
 
+    @Test void selectiveMasksSurviveVersionRestoreIndependentCopiesAndTrashRecovery() throws IOException {
+        var source = album("Selective source"); var destination = album("Selective copy"); var photo = upload(source.id(), "portrait.png");
+        albums.replacePhoto(source.id(), photo.id(), new MockMultipartFile("file", "portrait.png", "image/png", new byte[]{4, 5, 6}));
+        var history = new PhotoHistory(repository, storage);
+        var layer = Map.of("id", "face", "name", "Face", "visible", true, "strength", 75,
+                "adjust", Map.of("exposure", 40, "warmth", 10, "saturation", -15),
+                "mask", Map.of("type", "portrait", "data", "data:image/png;base64,AAAA", "invert", false,
+                        "strokes", List.of(Map.of("mode", "paint", "size", 5, "softness", 70, "opacity", 60, "points", List.of(List.of(.25, .5))))));
+        Map<String, Object> recipe = Map.of("schemaVersion", 3, "baseVersion", 1, "localAdjustments", List.of(layer));
+        history.saveRecipe(source.id(), photo.id(), 2, recipe);
+        var creative = new CreativeController(repository, storage, new ApiMediaUrlSigner(), (a, p) -> processed.add(p), albums);
+        creative.restore(source.id(), photo.id(), 2);
+        repository.replacePhoto(source.id(), raw(source.id(), photo.id()).withStatus(PhotoStatus.READY));
+        assertEquals(recipe, history.recipe(source.id(), photo.id(), 3));
+        var copy = organization.transfer(source.id(), photo.id(), new TransferRequest(destination.id(), "copy", 3));
+        assertEquals(recipe, history.recipe(destination.id(), copy.id(), 3));
+        var deletedCopy = organization.trashPhoto(destination.id(), copy.id());
+        organization.restore(deletedCopy.id());
+        assertEquals(recipe, history.recipe(destination.id(), copy.id(), 3));
+        var deletedSource = organization.trashPhoto(source.id(), photo.id()); organization.purge(deletedSource.id());
+        assertEquals(recipe, history.recipe(destination.id(), copy.id(), 3));
+        assertTrue(storage.size(storage.objectKey(PhotoHistory.recipeKey(source.id(), photo.id(), 3))).isEmpty());
+    }
+
     @Test void transferCopiesEveryVersionAndRecipeIndependentlyAndMoveRemovesSourceOnlyOnSuccess() throws IOException {
         var a = album("Source"); var destination = album("Destination"); var p = upload(a.id(), "a.jpg");
         albums.replacePhoto(a.id(), p.id(), new MockMultipartFile("file", "a.jpg", "image/jpeg", new byte[]{4}));

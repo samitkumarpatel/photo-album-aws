@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Aperture, Check, CircleDot, CloudFog, Contrast, Copy, Crop, Droplet, Droplets, Eye, FlipHorizontal2, FlipVertical2,
   Moon, Pipette, Redo2, RotateCcw, Save, SlidersHorizontal, Sparkles, Sun, Sunrise, Thermometer, Triangle,
-  Undo2, WandSparkles, X, Blend, Focus, Waves, Film, Type, Scissors, Eraser,
+  Undo2, WandSparkles, X, Blend, Focus, Waves, Film, Type, Scissors, Eraser, Columns2,
 } from 'lucide-react'
-import { ADJUSTMENTS, ASPECTS, DEFAULT_EDIT, FILTERS, analyze, combineParams, exportBlob, orientedSize, outputFormat, render, sameEdit, scaledCopy, normalizeEdit, sourcePoint } from './imageOps.js'
+import { ADJUSTMENTS, ASPECTS, DEFAULT_EDIT, FILTERS, analyze, combineParams, exportBlob, orientedSize, outputFormat, render, sameEdit, scaledCopy, normalizeEdit, sourcePoint, paintedMask } from './imageOps.js'
 import CameraSpinner from '../CameraSpinner.jsx'
 import { api } from '../api.js'
 import { mediaUrl } from '../media.js'
@@ -12,6 +12,12 @@ import OverflowTools from './OverflowTools.jsx'
 import { loadEditableImage } from './loadImage.js'
 import { saveEditedPhoto } from './savePhoto.js'
 import { drawnCrop } from './cropSelection.js'
+import { hasColorChanges, histogram } from './colorControls.js'
+import ColorControls, { Histogram } from './ColorControls.jsx'
+import PersonalPresets from './PersonalPresets.jsx'
+import { loadLocalMaskImages } from './editDocument.js'
+import { renderAdjustmentMask } from './localAdjustments.js'
+import { useLocalEditing, LocalAdjustmentControls, LocalSelectionOverlay } from './LocalEditing.jsx'
 import './editor.css'
 
 const ICONS = {
@@ -103,6 +109,7 @@ export default function PhotoEditor({ item, src, onClose, onSaved }) {
   const dialog = useRef(null)
   const stage = useRef(null)
   const canvas = useRef(null)
+  const beforeCanvas = useRef(null)
   const full = useRef(null)      // full-resolution HTMLImageElement
   const preview = useRef(null)   // downscaled canvas for fast previews
   const drag = useRef(null)
@@ -115,6 +122,11 @@ export default function PhotoEditor({ item, src, onClose, onSaved }) {
   const [tab, setTab] = useState('adjust')
   const [drawingCrop, setDrawingCrop] = useState(false)
   const [active, setActive] = useState('brightness')
+  const [adjustTool, setAdjustTool] = useState('basic')
+  const [showHistogram, setShowHistogram] = useState(false)
+  const [histogramValue, setHistogramValue] = useState(null)
+  const [split, setSplit] = useState(false)
+  const [splitPosition, setSplitPosition] = useState(50)
   const [autoParams, setAutoParams] = useState(null)
   const [thumbs, setThumbs] = useState({})
   const [comparing, setComparing] = useState(false)
@@ -134,12 +146,45 @@ export default function PhotoEditor({ item, src, onClose, onSaved }) {
   const strokeDrag = useRef(null)
   const eraseDrag = useRef(null)
   const [eraseSelection, setEraseSelection] = useState(null)
+  const [localMaskImages, setLocalMaskImages] = useState(() => new Map())
+  const portraitSelection = useRef(null)
+
+  const update = patch => setEdit(e => ({ ...e, ...(typeof patch === 'function' ? patch(e) : patch) }))
+  function commitEdit(next) {
+    if (new TextEncoder().encode(JSON.stringify(next)).length > 1_800_000) {
+      setError('This edit is getting too large. Remove an adjustment or some brush refinements before adding more.'); return false
+    }
+    if (sameEdit(next, edit)) return true
+    setHistory(previous => {
+      let stack = previous.stack.slice(0, previous.index + 1)
+      if (!sameEdit(stack.at(-1), edit)) stack.push(edit)
+      stack = [...stack, next].slice(-60)
+      return { stack, index: stack.length - 1 }
+    })
+    setEdit(next); return true
+  }
+  const local = useLocalEditing({ edit, commit: commitEdit, update, width: full.current?.naturalWidth || 1, height: full.current?.naturalHeight || 1, onError: setError })
+  portraitSelection.current = mask => {
+    const snapshot = scaledCopy(paintedMask(mask, edit.background.strokes), 1024)
+    const data = snapshot.toDataURL('image/png')
+    setLocalMaskImages(previous => new Map(previous).set(data, snapshot))
+    local.add('portrait', data)
+  }
+  const renderedEdit = useMemo(() => ({ ...edit, localAdjustments: local.layersForRender }), [edit, local.layersForRender])
+
+  useEffect(() => {
+    const retained = new Set([...history.stack, edit].flatMap(document => document.localAdjustments.map(layer => layer.mask.data).filter(Boolean)))
+    if ([...localMaskImages.keys()].some(data => !retained.has(data))) setLocalMaskImages(previous => new Map([...previous].filter(([data]) => retained.has(data))))
+  }, [history, edit, localMaskImages])
 
   useEffect(() => () => { backgroundWorker.current?.terminate(); backgroundWorker.current = null }, [])
 
   const params = useMemo(() => combineParams(edit, autoParams), [edit, autoParams])
   const dirty = !sameEdit(edit, savedEdit)
   const cropping = tab === 'crop'
+  const selecting = tab === 'adjust' && adjustTool === 'local'
+  const splitAllowed = !cropping && !selecting && !['eraser', 'background'].includes(tab)
+  const showSplit = split && splitAllowed && !comparing
 
   /* open as a modal and load the image */
   useEffect(() => {
@@ -175,16 +220,18 @@ export default function PhotoEditor({ item, src, onClose, onSaved }) {
         const maskImage = await loadEditableImage(editDocument.recipe.background.maskData, controller.signal)
         mask = scaledCopy(maskImage, 1024)
       }
+      const localImages = await loadLocalMaskImages(recipe, controller.signal)
       if (cancelled) return
       baseVersion.current = editDocument?.baseVersion || item.version || 1
       setEdit(recipe); setSavedEdit(recipe); setHistory({ stack: [recipe], index: 0 }); setBackgroundMask(mask)
+      setLocalMaskImages(localImages)
       full.current = photo.image
       preview.current = photo.preview
       setAutoParams(photo.autoParams)
       setThumbs(photo.thumbs)
       setStatus('ready')
       if (reduced) setError('This device couldn’t open the full-size photo, so you’re editing a smaller copy (up to 2048 px).')
-    })().catch(e => { console.error('Photo editor failed to open the photo', e); if (!cancelled) { setStatus('error'); setError('This photo couldn’t be opened for editing. Check your connection, or the format may not be supported in the browser.') } })
+    })().catch(e => { if (!cancelled) { console.error('Photo editor failed to open the photo', e); setStatus('error'); setError('This photo couldn’t be opened for editing. Check your connection, or the format may not be supported in the browser.') } })
     return () => { cancelled = true; controller.abort() }
   }, [src, item.albumId, item.id])
 
@@ -226,14 +273,28 @@ export default function PhotoEditor({ item, src, onClose, onSaved }) {
     const frame = requestAnimationFrame(() => {
       const p = preview.current
       if (comparing) render(canvas.current, p, p.width, p.height, DEFAULT_EDIT, null, 'final')
-      else render(canvas.current, p, p.width, p.height, edit, params, cropping ? 'full' : 'final', backgroundMask, backgroundImage)
+      else render(canvas.current, p, p.width, p.height, renderedEdit, params, cropping ? 'full' : 'final', backgroundMask, backgroundImage, localMaskImages)
+      if (selecting && !comparing && local.showMask && local.displayed && local.maskCanvas.current) {
+        const f = orientedSize(p.width, p.height, edit.quarter)
+        const region = { x: edit.crop.x * f.w, y: edit.crop.y * f.h, w: edit.crop.w * f.w, h: edit.crop.h * f.h }
+        const overlay = renderAdjustmentMask(local.maskCanvas.current, local.displayed.mask, p.width, p.height, edit, region, localMaskImages)
+        const context = overlay.getContext('2d'); context.globalCompositeOperation = 'source-in'; context.fillStyle = '#ff425b77'; context.fillRect(0, 0, overlay.width, overlay.height); context.globalCompositeOperation = 'source-over'
+      }
+      if (showSplit && beforeCanvas.current) {
+        const geometry = { ...DEFAULT_EDIT, crop: edit.crop, quarter: edit.quarter, angle: edit.angle, flipX: edit.flipX, flipY: edit.flipY }
+        render(beforeCanvas.current, p, p.width, p.height, geometry, null)
+      }
+      if (showHistogram) {
+        const sample = scaledCopy(canvas.current, 256)
+        setHistogramValue(histogram(sample.getContext('2d').getImageData(0, 0, sample.width, sample.height)))
+      }
       const cw = canvas.current.width, ch = canvas.current.height
       const scale = Math.min(stageSize.w / cw, stageSize.h / ch, 1.5)
       const next = { w: Math.floor(cw * scale), h: Math.floor(ch * scale) }
       setDisplay(prev => prev.w === next.w && prev.h === next.h ? prev : next)
     })
     return () => cancelAnimationFrame(frame)
-  }, [status, edit, params, cropping, comparing, stageSize, backgroundMask, backgroundImage])
+  }, [status, edit, renderedEdit, params, cropping, comparing, stageSize, backgroundMask, backgroundImage, localMaskImages, showSplit, showHistogram, selecting, local.showMask, local.displayed?.mask])
 
   /* history: commit a snapshot shortly after changes settle */
   useEffect(() => {
@@ -259,7 +320,6 @@ export default function PhotoEditor({ item, src, onClose, onSaved }) {
   }, [])
 
   /* helpers that change the edit */
-  const update = patch => setEdit(e => ({ ...e, ...(typeof patch === 'function' ? patch(e) : patch) }))
   const setAdjust = (key, value) => update(e => ({ adjust: { ...e.adjust, [key]: value } }))
   const setText = patch => update(e => ({ text: { ...e.text, ...patch } }))
   const setBackground = patch => update(e => ({ background: { ...e.background, ...patch } }))
@@ -269,9 +329,9 @@ export default function PhotoEditor({ item, src, onClose, onSaved }) {
     setBackgroundBusy(false)
     setBackgroundProgress('')
   }
-  function removeBackground() {
+  function removeBackground(target = 'background') {
     if (status !== 'ready' || backgroundBusy || saving) return
-    if (backgroundMask) { setBackground({ on: true }); return }
+    if (backgroundMask) { if (target === 'local') portraitSelection.current(backgroundMask); else setBackground({ on: true }); return }
     setSaveMenu(false); setError(''); setBackgroundBusy(true); setBackgroundProgress('Preparing photo…')
     try {
       const sample = scaledCopy(full.current, 1024)
@@ -285,7 +345,8 @@ export default function PhotoEditor({ item, src, onClose, onSaved }) {
           mask.width = data.width; mask.height = data.height
           mask.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(data.pixels), data.width, data.height), 0, 0)
           setBackgroundMask(mask)
-          setBackground({ on: true })
+          if (target === 'local') portraitSelection.current(mask)
+          else setBackground({ on: true })
           cancelBackground()
         } else if (data.status === 'error') {
           setError(data.message)
@@ -419,10 +480,11 @@ export default function PhotoEditor({ item, src, onClose, onSaved }) {
     if (backgroundBusy || backgroundImageBusy || saving || status !== 'ready' || (edit.background.on && edit.background.fill === 'image' && !backgroundImage)) return
     setSaveMenu(false); setSaving(mode); setError('')
     try {
-      const { type, name, copyName } = outputFormat(item.contentType, item.filename, (edit.erasures.length > 0 || (edit.background.on && edit.background.fill === 'transparent')))
-      const blob = await exportBlob(full.current, edit, params, type, backgroundMask, backgroundImage)
-      const file = new File([blob], mode === 'copy' ? copyName : name, { type })
       const recipe = { ...edit, baseVersion: baseVersion.current, background: { ...edit.background, maskData: backgroundMask?.toDataURL('image/png') || '' } }
+      if (new TextEncoder().encode(JSON.stringify(recipe)).length > 2_000_000) throw new Error('This edit is too large to save. Remove an adjustment or some brush refinements and try again.')
+      const { type, name, copyName } = outputFormat(item.contentType, item.filename, (edit.erasures.length > 0 || (edit.background.on && edit.background.fill === 'transparent')))
+      const blob = await exportBlob(full.current, edit, params, type, backgroundMask, backgroundImage, localMaskImages)
+      const file = new File([blob], mode === 'copy' ? copyName : name, { type })
       onSaved(await saveEditedPhoto(item, file, recipe, mode), mode)
     } catch (e) { setError(e.message); setSaving(null) }
   }
@@ -430,14 +492,15 @@ export default function PhotoEditor({ item, src, onClose, onSaved }) {
   function onKeyDown(e) {
     e.stopPropagation()
     const mod = e.metaKey || e.ctrlKey
-    if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo() }
-    else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); redo() }
+    if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (!local.cancelGesture()) e.shiftKey ? redo() : undo() }
+    else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); if (!local.cancelGesture()) redo() }
   }
 
   const activeDef = ADJUSTMENTS.find(a => a.key === active)
   const filterActive = edit.filter.id !== 'none'
 
-  return <dialog ref={dialog} className="editor" aria-label={'Edit ' + item.filename} tabIndex={-1}
+  const expandedTools = tab === 'filters' || (tab === 'adjust' && (adjustTool !== 'basic' || showHistogram))
+  return <dialog ref={dialog} className={'editor' + (expandedTools ? ' ed-expanded-tools' : '')} aria-label={'Edit ' + item.filename} tabIndex={-1}
     onKeyDown={onKeyDown} onCancel={e => { e.preventDefault(); if (saveMenu) setSaveMenu(false); else if (confirmDiscard) setConfirmDiscard(false); else requestClose() }}>
     <header className="ed-top">
       <button className="ed-text-button" onClick={requestClose} disabled={!!saving}>Cancel</button>
@@ -445,10 +508,11 @@ export default function PhotoEditor({ item, src, onClose, onSaved }) {
         <button className="ed-icon" aria-label="Undo" title="Undo (Ctrl+Z)" onClick={undo} disabled={!canUndo || !!saving}><Undo2 size={20} /></button>
         <button className="ed-icon" aria-label="Reset all edits" title="Reset all edits" disabled={!!saving || status !== 'ready' || sameEdit(edit, DEFAULT_EDIT)} onClick={() => setEdit(DEFAULT_EDIT)}><RotateCcw size={20} /></button>
         <button className="ed-icon" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" onClick={redo} disabled={!canRedo || !!saving}><Redo2 size={20} /></button>
-        <button className={'ed-icon' + (comparing ? ' on' : '')} aria-label="Hold to compare with original" title="Hold to compare" disabled={!dirty || status !== 'ready'}
+        <button className={'ed-icon' + (comparing ? ' on' : '')} aria-label="Hold to compare with original" title="Hold to compare" disabled={status !== 'ready'}
           onPointerDown={() => setComparing(true)} onPointerUp={() => setComparing(false)} onPointerLeave={() => setComparing(false)} onPointerCancel={() => setComparing(false)}
           onKeyDown={e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); setComparing(true) } }} onKeyUp={() => setComparing(false)}
           onContextMenu={e => e.preventDefault()}><Eye size={20} /></button>
+        <button className={'ed-icon' + (split ? ' on' : '')} aria-label="Split before and after" title="Split before and after" aria-pressed={split} disabled={status !== 'ready' || !splitAllowed} onClick={() => setSplit(value => !value)}><Columns2 size={20} /></button>
       </div>
       <div className="ed-save">
         <button className="ed-primary" onClick={() => setSaveMenu(v => !v)} disabled={!dirty || !!saving || backgroundBusy || backgroundImageBusy || (edit.background.on && edit.background.fill === 'image' && !backgroundImage) || status !== 'ready'} aria-haspopup="menu" aria-expanded={saveMenu}>
@@ -464,8 +528,14 @@ export default function PhotoEditor({ item, src, onClose, onSaved }) {
     <div className="ed-stage" ref={stage} onPointerDown={() => saveMenu && setSaveMenu(false)}>
       {status === 'loading' && <div className="ed-status" role="status"><CameraSpinner size={64} inherit decorative /><span>Opening photo…</span></div>}
       {status === 'error' && <div className="ed-status"><span>{error}</span><button className="ed-primary" onClick={onClose}>Close</button></div>}
-      <div onPointerDown={tab === 'background' ? brushStart : undefined} onPointerMove={tab === 'background' ? brushMove : undefined} onPointerUp={() => { strokeDrag.current = null }} onPointerCancel={() => { strokeDrag.current = null }} className={'ed-canvas-wrap' + (tab === 'background' && brushMode !== 'off' ? ' ed-brush' : '') + (!comparing && (edit.erasures.length > 0 || (edit.background.on && edit.background.fill === 'transparent')) ? ' ed-transparent' : '')} style={{ width: display.w, height: display.h, visibility: status === 'ready' ? 'visible' : 'hidden' }}>
+      <div onPointerDown={tab === 'background' ? brushStart : undefined} onPointerMove={tab === 'background' ? brushMove : undefined} onPointerUp={() => { strokeDrag.current = null }} onPointerCancel={() => { strokeDrag.current = null }} className={'ed-canvas-wrap' + (tab === 'background' && brushMode !== 'off' ? ' ed-brush' : '') + (!comparing && (edit.erasures.length > 0 || (edit.background.on && edit.background.fill === 'transparent')) ? ' ed-transparent' : '')} style={{ width: display.w, height: display.h, visibility: status === 'ready' ? 'visible' : 'hidden', ...(selecting && !comparing ? { transform: `translate(${local.pan.x}px, ${local.pan.y}px) scale(${local.zoom})` } : {}) }}>
         <canvas ref={canvas} aria-label={comparing ? 'Original photo' : 'Edited photo preview'} role="img" />
+        {selecting && !comparing && status === 'ready' && <LocalSelectionOverlay local={local} display={display} canvasWidth={canvas.current?.width || 1} disabled={!!saving} />}
+        {showSplit && <>
+          <canvas ref={beforeCanvas} className="ed-before-canvas" style={{ clipPath: `inset(0 ${100 - splitPosition}% 0 0)` }} aria-label="Before editing, aligned with the current crop" role="img" />
+          <span className="ed-split-line" style={{ left: splitPosition + '%' }} aria-hidden="true" />
+          <div className="ed-split-control"><span>Before</span><input type="range" min="0" max="100" value={splitPosition} aria-label="Before and after split position" onChange={event => setSplitPosition(Number(event.target.value))} /><span>After</span></div>
+        </>}
         {tab === 'eraser' && !comparing && <div className="ed-erase-layer" aria-label="Drag to select an area to erase" onPointerDown={selectErase} onPointerMove={moveErase} onPointerUp={event => { moveErase(event); eraseDrag.current = null }} onPointerCancel={() => { eraseDrag.current = null; setEraseSelection(null) }}>
           {eraseSelection && <div className="ed-erase-selection" style={{ left: eraseSelection.x * 100 + '%', top: eraseSelection.y * 100 + '%', width: eraseSelection.w * 100 + '%', height: eraseSelection.h * 100 + '%' }} />}
         </div>}
@@ -532,6 +602,11 @@ export default function PhotoEditor({ item, src, onClose, onSaved }) {
         </div>}
 
         {tab === 'adjust' && <>
+          <div className="ed-adjust-mode"><label>Adjustment<select aria-label="Adjustment group" value={adjustTool} onChange={event => { local.cancelGesture(); setAdjustTool(event.target.value) }}><option value="basic">Light and detail</option><option value="levels">Levels</option><option value="curves">Curves</option><option value="mixer">Color mixer</option><option value="local">Selective editing</option></select></label>
+            <label className="ed-check"><input type="checkbox" checked={showHistogram} onChange={event => setShowHistogram(event.target.checked)} />Histogram</label>
+          </div>
+          {showHistogram && <Histogram value={histogramValue} />}
+          {adjustTool === 'local' ? <LocalAdjustmentControls local={local} disabled={status !== 'ready' || !!saving} portraitBusy={backgroundBusy} onPortrait={() => removeBackground('local')} onCancelPortrait={cancelBackground} /> : adjustTool !== 'basic' ? <fieldset className="ed-color-fieldset" disabled={status !== 'ready' || !!saving}><legend className="visually-hidden">Advanced color controls</legend><ColorControls tool={adjustTool} edit={edit} onChange={update} /></fieldset> : <>
           <Slider key={active} label={activeDef.label} value={edit.adjust[active]} min={activeDef.min} max={activeDef.max} onChange={v => setAdjust(active, v)} onReset={() => setAdjust(active, 0)} />
           <OverflowTools className="ed-strip ed-adjustments" role="group" aria-label="Adjustments">
             {ADJUSTMENTS.map(a => {
@@ -542,9 +617,11 @@ export default function PhotoEditor({ item, src, onClose, onSaved }) {
               </button>
             })}
           </OverflowTools>
+          </>}
         </>}
 
         {tab === 'filters' && <>
+          <details className="ed-preset-details"><summary>Personal presets</summary><PersonalPresets edit={edit} onChange={setEdit} disabled={status !== 'ready' || !!saving} /></details>
           {filterActive ? <Slider label={FILTERS.find(f => f.id === edit.filter.id).label + ' intensity'} value={edit.filter.strength} min={0} max={100} format={v => v + '%'} onChange={v => update(e => ({ filter: { ...e.filter, strength: v } }))} />
             : <p className="ed-hint">Pick a look. You can fine-tune it afterwards.</p>}
           <OverflowTools className="ed-strip" role="group" aria-label="Filters">
@@ -571,8 +648,8 @@ export default function PhotoEditor({ item, src, onClose, onSaved }) {
 
       <OverflowTools as="nav" className="ed-tabs" aria-label="Tool">
         {TABS.map(([key, label, Icon]) => {
-          const marked = key === 'auto' ? edit.auto.on : key === 'adjust' ? Object.values(edit.adjust).some(Boolean) : key === 'filters' ? filterActive : key === 'eraser' ? !!edit.erasures.length : key === 'text' ? !!edit.text.value : key === 'background' ? edit.background.on : key === 'watermark' ? !!edit.watermark.value : geometryChanged
-          return <button key={key} aria-label={label} aria-pressed={tab === key} className={tab === key ? 'selected' : ''} onClick={() => { setTab(key); setEraseSelection(null) }}>
+          const marked = key === 'auto' ? edit.auto.on : key === 'adjust' ? Object.values(edit.adjust).some(Boolean) || hasColorChanges(edit) || !!edit.localAdjustments.length : key === 'filters' ? filterActive : key === 'eraser' ? !!edit.erasures.length : key === 'text' ? !!edit.text.value : key === 'background' ? edit.background.on : key === 'watermark' ? !!edit.watermark.value : geometryChanged
+          return <button key={key} aria-label={label} aria-pressed={tab === key} className={tab === key ? 'selected' : ''} onClick={() => { local.cancelGesture(); setTab(key); setEraseSelection(null) }}>
             <span className="ed-tab-icon"><Icon size={21} />{marked && <i className="ed-dot" />}</span><span>{label}</span>
           </button>
         })}

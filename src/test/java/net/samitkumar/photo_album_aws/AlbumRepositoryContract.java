@@ -21,6 +21,21 @@ abstract class AlbumRepositoryContract {
 
     protected abstract AlbumRepository repository();
 
+    @Test void ownerPreferencesAreIndependentOfAlbumsAndDeleteOnlyTheExactKey() {
+        var album = album("Preset source", Instant.now()); repository().create(album);
+        String prefix = "PRESET#" + UUID.randomUUID();
+        repository().putPreference(prefix, "first look"); repository().putPreference(prefix + "-other", "other look");
+        repository().putPreference(prefix, "updated look");
+        repository().delete(album.id());
+        assertEquals(2, repository().listPreferences(prefix).size());
+        assertEquals("updated look", repository().listPreferences(prefix).get(prefix));
+        assertTrue(repository().findAll().stream().noneMatch(a -> a.id().equals(album.id())));
+        assertFalse(repository().listTrash("").containsKey(prefix));
+        repository().deletePreference(prefix);
+        assertEquals(java.util.Map.of(prefix + "-other", "other look"), repository().listPreferences(prefix));
+        repository().deletePreference(prefix + "-other");
+    }
+
     @Test void deletedAlbumsAndPhotosRetainTheirRowsButAreHiddenFromNormalReads() {
         var album = album("Recovery", Instant.now()); var photo = photo(Instant.now());
         repository().create(album); assertTrue(repository().addPhoto(album.id(), photo));

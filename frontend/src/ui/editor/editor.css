@@ -16,6 +16,7 @@
 .ed-icon { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; touch-action: none; user-select: none; -webkit-user-select: none; }
 .ed-icon:hover:not(:disabled) { background: #ffffff14; }
 .ed-icon.on { background: var(--ed-accent); color: var(--ed-on-accent); }
+.ed-icon.on:hover:not(:disabled) { background: var(--ed-accent); }
 .ed-icon:disabled { opacity: .35; }
 .ed-text-button { justify-self: start; min-height: 40px; padding: 0 8px; border: 0; background: transparent; color: var(--ed-text) !important; font-size: 15px; font-weight: 500; }
 .ed-text-button:disabled { opacity: .35; }
@@ -169,6 +170,55 @@
 
 .ed-brush {touch-action:none;cursor:crosshair}
 
+.ed-canvas-wrap .ed-before-canvas { position: absolute; inset: 0; pointer-events: none; }
+.ed-split-line { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; box-shadow: 0 0 3px #000; pointer-events: none; }
+.ed-split-control { position: absolute; bottom: 8px; left: 8px; right: 8px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 8px; color: #fff; background: #000b; font-size: 11px; }
+.ed-split-control input { flex: 1; width: 0; min-width: 0; min-height: 44px; accent-color: var(--ed-accent); }
+.ed-adjust-mode { display: flex; align-items: center; gap: 12px; padding: 0 16px; }
+.ed-adjust-mode > label:first-child { flex: 1; }
+.ed-adjust-mode label, .ed-color-controls > label, .ed-personal-presets label { display: flex; flex-direction: column; gap: 4px; color: var(--ed-muted); font-size: 12px; }
+.ed-adjust-mode .ed-check { flex-direction: row; align-items: center; min-height: 44px; }
+.ed-adjust-mode select, .ed-color-controls select, .ed-personal-presets input, .ed-personal-presets select { width: 100%; min-width: 0; min-height: 44px; border: 1px solid var(--ed-line); border-radius: 8px; padding: 6px; background: var(--ed-bg); color: var(--ed-text); font: inherit; }
+.ed-color-fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
+.ed-color-controls { display: flex; flex-direction: column; gap: 6px; padding: 0 16px; text-align: left; }
+.ed-color-controls > .ed-number-control { display: grid; grid-template-columns: minmax(0, 1fr) 70px; gap: 0 8px; align-items: center; font-size: 12px; color: var(--ed-muted); }
+.ed-number-control > span { grid-column: 1 / -1; }
+.ed-number-control input[type=range] { width: 100%; min-width: 0; min-height: 44px; accent-color: var(--ed-accent); }
+.ed-number-control input[type=number] { width: 100%; min-height: 44px; border: 1px solid var(--ed-line); border-radius: 8px; padding: 6px; background: var(--ed-bg); color: var(--ed-text); font: inherit; }
+.ed-curve-chart { height: 110px; width: 100%; background: var(--ed-bg); border: 1px solid var(--ed-line); overflow: visible; }
+.ed-curve-chart polyline { stroke: var(--ed-accent); stroke-width: 3; fill: none; }
+.ed-curve-chart circle { fill: var(--ed-text); }
+.ed-chart-grid { stroke: var(--ed-line); stroke-width: 1; fill: none; }
+.ed-histogram { padding: 0 16px; }
+.ed-histogram svg { width: 100%; height: 48px; background: var(--ed-bg); }
+.ed-histogram path { fill: var(--ed-muted); }
+.ed-histogram p { margin: 2px 0; font-size: 10px; color: var(--ed-muted); }
+.ed-preset-details { margin: 0 16px; }
+.ed-preset-details summary { min-height: 44px; padding: 12px 0; cursor: pointer; font-size: 13px; }
+.ed-personal-presets { display: flex; flex-direction: column; gap: 8px; padding: 0 0 12px; }
+.ed-personal-presets form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.ed-personal-presets form label { flex: 1; min-width: 100px; }
+.ed-preset-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ed-personal-presets .ed-hint { padding: 0; margin: 0; text-align: left; }
+.ed-local-controls { display: flex; flex-direction: column; gap: 10px; min-width: 0; margin: 0; padding: 0 16px 12px; border: 0; text-align: left; }
+.ed-local-controls label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ed-muted); min-width: 0; }
+.ed-local-controls select, .ed-local-controls input:not([type=range]):not([type=checkbox]) { width: 100%; min-width: 0; min-height: 44px; border: 1px solid var(--ed-line); border-radius: 8px; background: var(--ed-bg); color: var(--ed-text); padding: 6px; font: inherit; }
+.ed-local-controls .ed-local-check { flex-direction: row; align-items: center; min-height: 44px; }
+.ed-local-add { display: flex; gap: 8px; align-items: end; }
+.ed-local-add label { flex: 1; }
+.ed-local-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.ed-local-range > span { display: flex; justify-content: space-between; gap: 8px; }
+.ed-local-range input { min-height: 44px; width: 100%; accent-color: var(--ed-accent); }
+.ed-local-controls .ed-hint { margin: 0; padding: 0; text-align: left; }
+.ed-local-controls summary { min-height: 44px; padding: 12px 0; font-size: 12px; cursor: pointer; }
+.ed-local-overlay { position: absolute; inset: 0; touch-action: none; cursor: crosshair; overflow: hidden; }
+.ed-local-overlay.ed-local-pan { cursor: grab; }
+.ed-local-mask, .ed-local-guide { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.ed-local-mask[hidden] { display: none; }
+.ed-local-guide line { stroke: #fff; stroke-width: .4; vector-effect: non-scaling-stroke; }
+.ed-local-guide circle { fill: #fff; stroke: #000; stroke-width: .3; }
+.ed-local-cursor { position: absolute; border: 1px solid #fff; box-shadow: 0 0 0 1px #0009; border-radius: 50%; translate: -50% -50%; pointer-events: none; }
+
 /* Keep the live preview in its own area; only the tools scroll. */
 .editor { height: var(--ed-viewport-height, 100dvh); }
 .editor[open] { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) minmax(0, min(calc(var(--ed-viewport-height, 100dvh) * .44), 340px)); }
@@ -297,7 +347,11 @@
 }
 
 /* Fill the side panel with choices; the main tool navigation stays on one row. */
+.editor.ed-expanded-tools[open] { grid-template-rows: auto minmax(64px, 1fr) minmax(0, min(52dvh, 420px)); }
+.ed-expanded-tools .ed-panel { height: 100%; }
+.ed-expanded-tools .ed-tool { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 @media (min-width: 900px), (min-width: 640px) and (max-height: 540px) {
+  .editor.ed-expanded-tools[open] { grid-template-rows: auto minmax(0, 1fr); }
   .ed-tool { flex: 1 1 0; min-height: 0; overflow-y: auto; }
   .ed-strip.ed-overflow { flex-wrap: wrap; gap: 8px; overflow: visible; padding: 6px 12px; }
   .ed-adjustments.ed-overflow { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: 8px; overflow: visible; padding: 6px 12px; }

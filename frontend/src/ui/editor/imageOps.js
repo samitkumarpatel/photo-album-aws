@@ -1,4 +1,8 @@
 // Pure image-processing helpers for the photo editor. No React here.
+import { DEFAULT_COLOR, normalizeColor, applyColorControls } from './colorControls.js'
+import { orientedSize, withSourceTransform } from './imageGeometry.js'
+import { normalizeLocalAdjustments, localMaskAlpha, applyMaskedAdjustment } from './localAdjustments.js'
+export { orientedSize, sourcePoint } from './imageGeometry.js'
 
 export const ADJUSTMENTS = [
   { key: 'exposure', label: 'Exposure', min: -100, max: 100 },
@@ -53,6 +57,8 @@ export const ASPECTS = [
 ]
 
 export const DEFAULT_EDIT = Object.freeze({
+  schemaVersion: 3,
+  ...DEFAULT_COLOR,
   adjust: ZERO,
   filter: { id: 'none', strength: 100 },
   auto: { on: false, strength: 100 },
@@ -67,33 +73,20 @@ export const DEFAULT_EDIT = Object.freeze({
   watermark: { value: '', size: 3, opacity: 60, color: '#ffffff', position: 'bottom-right' },
   export: { maxSide: 0 },
   erasures: [],
+  localAdjustments: [],
 })
 
 export const sameEdit = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
 /** Recipes from previous editor versions inherit new defaults. */
 export function normalizeEdit(value = {}) {
-  const result = { ...DEFAULT_EDIT, ...value }
+  const result = { ...DEFAULT_EDIT, ...value, ...normalizeColor(value), schemaVersion: 3, localAdjustments: normalizeLocalAdjustments(value.localAdjustments) }
   for (const key of ['adjust', 'filter', 'auto', 'crop', 'text', 'background', 'watermark', 'export']) result[key] = { ...DEFAULT_EDIT[key], ...value[key] }
   delete result.baseVersion
   delete result.background.maskData
   result.background.strokes = Array.isArray(result.background.strokes) ? result.background.strokes : []
   result.erasures = Array.isArray(result.erasures) ? result.erasures.filter(points => Array.isArray(points) && points.length === 4 && points.every(point => Array.isArray(point) && point.length === 2 && point.every(v => Number.isFinite(v) && v >= 0 && v <= 1))) : []
   return result
-}
-
-/** Map a point in the cropped preview back to the unrotated source for persistent brush strokes. */
-export function sourcePoint(u, v, edit, width, height) {
-  const frame = orientedSize(width, height, edit.quarter)
-  let x = (edit.crop.x + u * edit.crop.w) * frame.w - frame.w / 2
-  let y = (edit.crop.y + v * edit.crop.h) * frame.h - frame.h / 2
-  const angle = -edit.angle * Math.PI / 180
-  ;[x, y] = [x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle)]
-  x *= edit.flipX ? -1 : 1; y *= edit.flipY ? -1 : 1
-  const quarter = -edit.quarter * Math.PI / 2
-  ;[x, y] = [x * Math.cos(quarter) - y * Math.sin(quarter), x * Math.sin(quarter) + y * Math.cos(quarter)]
-  const scale = coverScale(frame.w, frame.h, edit.angle)
-  return [Math.max(0, Math.min(1, x / scale / width + 0.5)), Math.max(0, Math.min(1, y / scale / height + 0.5))]
 }
 
 export function paintedMask(mask, strokes = []) {
@@ -125,34 +118,17 @@ export function combineParams(edit, autoParams) {
   }
   out.matrix = filter.matrix || null
   out.matrixStrength = filter.matrix ? k : 0
+  Object.assign(out, normalizeColor(edit))
   return out
 }
 
 /* ---------- geometry ---------- */
 
-export function orientedSize(width, height, quarter) {
-  return quarter % 2 ? { w: height, h: width } : { w: width, h: height }
-}
-
-/** Scale needed so a straightened image still covers its frame with no empty corners. */
-function coverScale(w, h, angle) {
-  const t = Math.abs(angle * Math.PI / 180)
-  const c = Math.cos(t), s = Math.sin(t)
-  return Math.max((w * c + h * s) / w, (w * s + h * c) / h)
-}
-
 function drawTransformed(ctx, source, width, height, edit, offsetX, offsetY) {
-  const { w, h } = orientedSize(width, height, edit.quarter)
-  ctx.save()
-  ctx.translate(w / 2 - offsetX, h / 2 - offsetY)
-  ctx.rotate(edit.angle * Math.PI / 180)
-  ctx.scale(edit.flipX ? -1 : 1, edit.flipY ? -1 : 1)
-  ctx.rotate(edit.quarter * Math.PI / 2)
-  const s = coverScale(w, h, edit.angle)
-  ctx.scale(s, s)
-  ctx.imageSmoothingQuality = 'high'
-  ctx.drawImage(source, -width / 2, -height / 2, width, height)
-  ctx.restore()
+  withSourceTransform(ctx, width, height, edit, offsetX, offsetY, () => {
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(source, 0, 0, width, height)
+  })
 }
 
 /* ---------- pixels ---------- */
@@ -223,7 +199,7 @@ export function processPixels(image, p) {
       d[i] = blurred[i]; d[i + 1] = blurred[i + 1]; d[i + 2] = blurred[i + 2]
     }
   }
-  return image
+  return applyColorControls(image, p)
 }
 
 /** Separable box blur on RGB, returns a new buffer. */
@@ -317,7 +293,7 @@ function sharpen(image, amount) {
  * mode "full" renders the whole (rotated/straightened) frame, used while cropping;
  * mode "final" applies the crop.
  */
-export function render(canvas, source, width, height, edit, params, mode = 'final', backgroundMask = null, backgroundImage = null) {
+export function render(canvas, source, width, height, edit, params, mode = 'final', backgroundMask = null, backgroundImage = null, localMaskImages = new Map()) {
   const frame = orientedSize(width, height, edit.quarter)
   const region = mode === 'final'
     ? { x: edit.crop.x * frame.w, y: edit.crop.y * frame.h, w: edit.crop.w * frame.w, h: edit.crop.h * frame.h }
@@ -336,6 +312,12 @@ export function render(canvas, source, width, height, edit, params, mode = 'fina
   if (params) {
     const image = ctx.getImageData(0, 0, canvas.width, canvas.height)
     ctx.putImageData(processPixels(image, params), 0, 0)
+  }
+  const localLayers = (edit.localAdjustments || []).filter(layer => layer.visible && layer.strength && Object.values(layer.adjust).some(Boolean))
+  if (localLayers.length) {
+    const image = ctx.getImageData(0, 0, canvas.width, canvas.height)
+    for (const layer of localLayers) applyMaskedAdjustment(image, localMaskAlpha(layer.mask, width, height, edit, region, localMaskImages), layer)
+    ctx.putImageData(image, 0, 0)
   }
   if (edit.background?.on && backgroundMask && edit.background.fill === 'color') {
     ctx.save()
@@ -415,7 +397,7 @@ export function scaledCopy(image, maxSide) {
 }
 
 /** Full-resolution export, capped to a pixel budget that mobile browsers can handle. */
-export async function exportBlob(image, edit, params, type, backgroundMask = null, backgroundImage = null) {
+export async function exportBlob(image, edit, params, type, backgroundMask = null, backgroundImage = null, localMaskImages = new Map()) {
   if (edit.background?.on && !backgroundMask) throw new Error('Remove the background before saving.')
   if ((edit.erasures?.length || (edit.background?.on && edit.background.fill === 'transparent')) && type !== 'image/png')
     throw new Error('Save a transparent background as PNG.')
@@ -426,7 +408,7 @@ export async function exportBlob(image, edit, params, type, backgroundMask = nul
   const maxSide = edit.export?.maxSide || Infinity
   const scale = Math.min(1, Math.sqrt(MAX_PIXELS / area), maxSide / Math.max(frame.w * edit.crop.w, frame.h * edit.crop.h))
   const source = scale < 1 ? scaledCopy(image, Math.max(width, height) * scale) : image
-  const canvas = render(document.createElement('canvas'), source, source.naturalWidth || source.width, source.naturalHeight || source.height, edit, params, 'final', backgroundMask, backgroundImage)
+  const canvas = render(document.createElement('canvas'), source, source.naturalWidth || source.width, source.naturalHeight || source.height, edit, params, 'final', backgroundMask, backgroundImage, localMaskImages)
   const blob = await new Promise(resolve => canvas.toBlob(resolve, type, 0.92))
   if (!blob) throw new Error('Could not create the edited image.')
   return blob

@@ -55,11 +55,11 @@ function SignInScreen({ message, label = 'Sign in with email', onSubmit }) {
     try { await onSubmit() }
     catch { setBusy(false); setError('Could not reach the sign-in service. Check your connection and try again.') }
   }
-  return <main id="main" className="sign-in">
-    <span className="brand-mark"><Camera size={24} /></span>
+  return <main id="main" className="sign-in"><div className="sign-in-card">
+    <span className="brand-mark"><Camera size={28} /></span>
     <h1>Stillroom</h1>
-    <p>We’ll email you a one-time code. No password needed.</p>
+    <p>Your photos, kept private. We’ll email you a one-time code, so there’s no password to remember.</p>
     {(error || message) && <p className="sign-in-message" role="alert">{error || message}</p>}
     <button className="button primary" onClick={submit} disabled={busy}><LogIn size={18} />{busy ? 'Opening…' : label}</button>
-  </main>
+  </div></main>
 }

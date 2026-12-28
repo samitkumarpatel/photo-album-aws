@@ -98,6 +98,8 @@ The API function gets `iam_statements` for managing users in this pool and their
 
 Prod has no authorizer yet. On Lambda the API refuses requests without a validated user unless `PHOTO_ALBUM_AUTH_MODE=local` is set, so add the Cognito stack to prod before deploying this version there.
 
+`branding.tf` in the Cognito stack styles the hosted sign-in pages to match the app's sign-in screen; change the colors in both places. Changing the logo replaces the style, so the hosted pages can be blank for a few seconds during the apply.
+
 Both stacks have tests that need no AWS access: `terraform init -backend=false && terraform test` in the stack directory.
 
 ## Frontend hosting

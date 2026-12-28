@@ -14,6 +14,7 @@ import { useAccount } from './AuthGate.jsx'
 import { aspectStyle, downloadOriginal, isBroken, isVideo, isViewable, mediaUrl, needsPolling, statusOf, withStaged } from './media.js'
 import { completeUpload, createUpload, discardUpload, intentExpired, multipartUpload, putFile } from './upload/uploads.js'
 import { sortMedia } from './albumOrdering.js'
+import { MAX_SELECTED, selectRange } from './selection.js'
 import { PeoplePage } from './People.jsx'
 import { BulkDialog, DownloadDialog, OrderDialog, TrashPage } from './Organization.jsx'
 
@@ -460,8 +461,8 @@ function Library() {
     <Hero title="Albums" description={loading ? 'Loading your library…' : query ? plural(filtered.length, 'album') + ' match “' + query.trim() + '”' : plural(albums.length, 'album') + ' · ' + plural(total, 'moment')}>
       <button className="button primary" onClick={createAlbum}><FolderPlus size={18} />New album</button>
       <Link className="button secondary" to="/trash"><Trash2 size={18} />Recently Deleted</Link>
+      {albums.length > 1 && <Segmented label="Sort albums" value={sort} onChange={setSort} options={[['recent', 'Recent'], ['name', 'A–Z']]} />}
     </Hero>
-    {albums.length > 1 && <div className="toolbar"><Segmented label="Sort albums" value={sort} onChange={setSort} options={[['recent', 'Recent'], ['name', 'A–Z']]} /></div>}
     <ErrorNotice message={error} retry={refresh} />
     {loading ? <PageLoader label="Loading your albums…" />
       : filtered.length ? <div className="album-grid">
@@ -497,11 +498,16 @@ function useMediaSelection(items) {
   const { createAlbum, createCollage, batchEdit, organize, download } = useUI()
   const ready = items.filter(item => statusOf(item) === 'READY')
   const chosen = ready.filter(item => ids.has(item.id))
-  const select = id => { setEnabled(true); setIds(previous => { const next = new Set(previous); if (next.has(id)) next.delete(id); else if (next.size < 100) next.add(id); return next }) }
-  const cancel = () => { setEnabled(false); setIds(new Set()) }
-  return { enabled, setEnabled, ids, chosen, cancel, select,
-    toggle: id => setIds(previous => { const next = new Set(previous); if (next.has(id)) next.delete(id); else if (next.size < 100) next.add(id); return next }),
-    selectAll: visible => setIds(new Set(visible.filter(item => statusOf(item) === 'READY').slice(0, 100).map(item => item.id))),
+  const anchor = useRef(null) // where a Shift-click range starts
+  const toggle = id => { anchor.current = id; setIds(previous => { const next = new Set(previous); if (next.has(id)) next.delete(id); else if (next.size < MAX_SELECTED) next.add(id); return next }) }
+  const select = id => { setEnabled(true); toggle(id) }
+  const extend = (visible, id) => {
+    const order = visible.filter(item => statusOf(item) === 'READY').map(item => item.id), from = anchor.current
+    setEnabled(true); setIds(previous => selectRange(previous, order, from, id)); anchor.current = id
+  }
+  const cancel = () => { anchor.current = null; setEnabled(false); setIds(new Set()) }
+  return { enabled, setEnabled, ids, chosen, cancel, select, toggle, extend,
+    selectAll: visible => setIds(new Set(visible.filter(item => statusOf(item) === 'READY').slice(0, MAX_SELECTED).map(item => item.id))),
     create: () => createAlbum(chosen),
     collage: () => createCollage(chosen), batch: () => batchEdit(chosen),
     move: () => organize('move', chosen), copy: () => organize('copy', chosen), remove: () => organize('trash', chosen), download: () => download(chosen),
@@ -522,8 +528,8 @@ function SelectionToolbar({ selection, visible }) {
   const photosOnly = count > 0 && selection.chosen.every(item => !isVideo(item))
   const canCollage = count >= 2 && count <= 9 && photosOnly
   const canCover = count === 1 && canBeCover(selection.chosen[0])
-  const allSelected = count > 0 && count === Math.min(100, visible.filter(item => statusOf(item) === 'READY').length)
-  const hint = !count ? 'Tap photos to select them' : !canCollage && count > 9 ? 'Collages use 2–9 photos' : selection.cover && count > 1 ? 'Pick one photo to set the cover' : null
+  const allSelected = count > 0 && count === Math.min(MAX_SELECTED, visible.filter(item => statusOf(item) === 'READY').length)
+  const hint = !count ? (window.matchMedia('(hover: hover) and (pointer: fine)').matches ? 'Click photos, or Shift-click for a range' : 'Tap photos to select them') : !canCollage && count > 9 ? 'Collages use 2–9 photos' : selection.cover && count > 1 ? 'Pick one photo to set the cover' : null
   const actions = [
     { label: 'New album', icon: FolderPlus, onClick: selection.create, disabled: !count, primary: true },
     { label: 'Collage', icon: LayoutGrid, onClick: selection.collage, disabled: !canCollage, title: 'Select 2–9 photos' },
@@ -583,7 +589,7 @@ function MediaToolbar({ filters, items }) {
   if (!items.length) return null
   return <div className="toolbar">
     {mixed && <Segmented label="Filter media" value={filters.type} onChange={filters.setType} options={[['all', 'All'], ['photos', 'Photos'], ['videos', 'Videos']]} />}
-    <button className={'pill' + (filters.favoritesOnly ? ' active' : '')} aria-pressed={filters.favoritesOnly} onClick={() => filters.setFavoritesOnly(v => !v)}><Heart size={16} fill={filters.favoritesOnly ? 'currentColor' : 'none'} />Favorites</button>
+    <button className={'pill favorites-filter' + (filters.favoritesOnly ? ' active' : '')} aria-label="Favorites" title="Favorites" aria-pressed={filters.favoritesOnly} onClick={() => filters.setFavoritesOnly(v => !v)}><Heart size={16} fill={filters.favoritesOnly ? 'currentColor' : 'none'} /><span>Favorites</span></button>
     {items.length > 1 && <label className="sort-select"><span className="sr-only">Sort photos</span><select aria-label="Sort photos" value={filters.sort} onChange={e => filters.setSort(e.target.value)}>
       <option value="newest">Newest uploads</option><option value="oldest">Oldest uploads</option><option value="captured">Capture date</option><option value="filename">Filename</option>{filters.customOrder && <option value="custom">Album order</option>}
     </select></label>}
@@ -609,7 +615,7 @@ function PhotoLibrary() {
   }
   return <main id="main" className="page">
     <Hero title="Photos" description={loading ? 'Loading your library…' : query ? plural(filters.filtered.length, 'match') + ' for “' + query.trim() + '”' : countLabel(items)}>
-      <button className="button primary" onClick={() => uploadMedia()}><Upload size={18} />Upload</button>
+      <button className="button primary hero-upload" onClick={() => uploadMedia()}><Upload size={18} />Upload</button>
     </Hero>
     <GalleryControls selection={selection} filters={filters} items={items} />
     <ErrorNotice message={error} retry={refresh} />
@@ -662,7 +668,7 @@ function ThumbnailMedia({ item, src, quiet }) {
   return <>{spinner}<img ref={imgRef} className={(loaded ? 'loaded' : '') + (aspect ? ' sized' : '')} style={aspect} src={src} alt={item.filename} loading="lazy" decoding="async" onLoad={() => setLoaded(true)} onError={() => setFailed(true)} /></>
 }
 
-function MediaTile({ item, index, onOpen, onDelete, selection, isCover }) {
+function MediaTile({ item, index, onOpen, onDelete, selection, onExtend, isCover }) {
   const press = useRef(null)
   const suppressClick = useRef(false)
   const clearPress = () => {
@@ -706,26 +712,29 @@ function MediaTile({ item, index, onOpen, onDelete, selection, isCover }) {
       onPointerDown={startPress} onPointerMove={movePress} onPointerUp={clearPress} onPointerCancel={clearPress} onPointerLeave={clearPress}
       onContextMenu={event => { if (press.current || suppressClick.current) event.preventDefault() }}
       onDragStart={event => { clearPress(); event.preventDefault() }}
-      onClick={() => { if (suppressClick.current) { suppressClick.current = false; return } if (selection?.enabled) { if (selectable) selection.toggle(item.id) } else if (open) onOpen(item) }}>
+      onClick={event => { if (suppressClick.current) { suppressClick.current = false; return } if (event.shiftKey && selectable) onExtend(item.id); else if (selection?.enabled) { if (selectable) selection.toggle(item.id) } else if (open) onOpen(item) }}>
       <Thumbnail item={item} />
       {pending && <span className="tile-status" aria-hidden="true"><CameraSpinner size={30} inherit decorative /><span>{state}…</span></span>}
       <span className="media-label">{item.filename}</span>
       {isCover && <span className="cover-badge"><Star size={12} fill="currentColor" aria-hidden="true" />Cover</span>}
     </button>
-    {selectable && selection.enabled && <button className="tile-select" role="checkbox" aria-checked={!!selected} aria-label={(selected ? 'Deselect ' : 'Select ') + item.filename} onClick={() => selection.select(item.id)}>
+    {/* Outside selection mode this appears on hover with a mouse; the keyboard uses the Select button. */}
+    {selectable && <button className="tile-select" tabIndex={selection.enabled ? undefined : -1} role="checkbox" aria-checked={!!selected} aria-label={(selected ? 'Deselect ' : 'Select ') + item.filename} onClick={event => event.shiftKey ? onExtend(item.id) : selection.select(item.id)}>
       <span className="selection-check" aria-hidden="true">{selected && <Check size={18} />}</span>
     </button>}
   </div>
 }
 
 function MediaGroups({ items, onOpen, onDelete, selection, coverId, groupBy = 'uploadedAt' }) {
-  const renderTile = (item, i) => <MediaTile key={item.id} item={item} index={i} onOpen={onOpen} onDelete={onDelete} selection={selection} isCover={item.id === coverId} />
+  let shown = items
+  const renderTile = (item, i) => <MediaTile key={item.id} item={item} index={i} onOpen={onOpen} onDelete={onDelete} selection={selection} onExtend={id => selection.extend(shown, id)} isCover={item.id === coverId} />
   if (!groupBy) return <JustifiedGallery items={items} render={renderTile} />
   const groups = items.reduce((all, item) => {
     const date = new Date(item[groupBy] || item.uploadedAt).toLocaleDateString(undefined, { weekday: 'short', month: 'long', day: 'numeric', year: 'numeric' })
     ;(all[date] ||= []).push(item)
     return all
   }, {})
+  shown = Object.values(groups).flat()
   return Object.entries(groups).map(([date, media]) => <section className="date-group" key={date}>
     <h2 className="group-heading"><span>{date}</span></h2>
     <JustifiedGallery items={media} render={renderTile} />

@@ -207,7 +207,7 @@ main:focus { outline: none; }
 .button.round { width: 46px; padding: 0; }
 
 /* ============ album grid ============ */
-.album-grid { --cols: 2; --gx: 16px; display: flex; flex-wrap: wrap; justify-content: center; gap: 28px var(--gx); padding: 8px 4px 0; }
+.album-grid { --cols: 2; --gx: 16px; display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 28px var(--gx); padding: 8px 4px 0; }
 .album-grid > * { width: calc((100% - (var(--cols) - 1) * var(--gx)) / var(--cols)); }
 .album-card { display: flex; flex-direction: column; align-items: center; min-width: 0; padding: 0; border: 0; background: none; text-align: center; text-decoration: none; animation: rise .5s calc(var(--i, 0) * 45ms) var(--ease) both; }
 .album-stack { position: relative; display: block; width: 100%; aspect-ratio: 1; }
@@ -218,7 +218,8 @@ main:focus { outline: none; }
 .album-stack::before { transform: rotate(-4deg) translate(-2px, 3px); }
 .album-stack::after { transform: rotate(3deg) translate(2px, 2px); background: var(--surface-2); }
 .album-cover {
-  position: relative; z-index: 1; display: flex; width: 100%; height: 100%; overflow: hidden;
+  /* Out of flow, so a portrait photo cannot stretch the square stack. */
+  position: absolute; inset: 0; z-index: 1; display: flex; overflow: hidden;
   border-radius: var(--radius); background: var(--surface-2); box-shadow: var(--shadow);
   transition: transform .35s var(--ease), box-shadow .35s;
 }
@@ -231,7 +232,7 @@ main:focus { outline: none; }
 .album-card:focus-visible .album-cover { outline: 3px solid var(--accent); outline-offset: 3px; }
 .album-title { display: block; max-width: 100%; margin: 16px 0 3px; overflow: hidden; font-family: var(--serif); font-size: 19px; font-weight: 500; letter-spacing: -.01em; text-overflow: ellipsis; white-space: nowrap; }
 .album-meta { color: var(--muted); font-size: 13px; }
-.album-owner { max-width: 100%; margin: 4px 0 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.album-owner { max-width: 100%; margin: 2px 0 6px; color: var(--muted); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
 .album-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; width: 100%; font-size: 13px; font-weight: 500; color: #7c6a55; background: linear-gradient(150deg, #f4e7d8, #efe4f1); }
 .palette-1 .album-placeholder { color: #4f7a68; background: linear-gradient(150deg, #dcefe6, #e7eef9); }
 .palette-2 .album-placeholder { color: #5b5f9a; background: linear-gradient(150deg, #e3e5fb, #f6e6ec); }
@@ -780,7 +781,13 @@ main:has(.selection-bar) { padding-bottom: calc(180px + env(safe-area-inset-bott
 .viewer-details dd { min-width: 0; }
 .menu-popover { max-width: calc(100vw - 24px); max-height: min(480px, 70dvh); overflow-y: auto; overscroll-behavior: contain; }
 @media (max-width: 599px) {
-  .gallery-controls .toolbar { flex: 1 1 100%; justify-content: flex-start; margin: 0; }
+  /* One row: Select, favorites, sort. The photo/video filter gets its own row below when there is one. */
+  .gallery-controls { justify-content: flex-start; }
+  .gallery-controls .toolbar { display: contents; }
+  .gallery-controls .favorites-filter { justify-content: center; width: 44px; padding: 0; margin-left: auto; }
+  .favorites-filter span { display: none; }
+  .gallery-controls .segmented { order: 1; flex: 1 0 100%; }
+  .gallery-controls .segmented button { flex: 1; }
   .dialog { position: fixed; inset: auto 0 max(0px, calc(100dvh - var(--dialog-viewport-height, 100dvh) - var(--dialog-viewport-top, 0px))); }
   .viewer-toolbar { flex-wrap: nowrap; gap: 6px; padding-left: max(8px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right)); }
   .viewer-title { order: 0; flex: 1; padding: 0; text-align: left; }
@@ -876,10 +883,31 @@ main:has(.selection-bar) { padding-bottom: calc(180px + env(safe-area-inset-bott
 .share-expiry-row input::-webkit-date-and-time-value { min-width: 0; text-align: left; }
 
 /* ============ sign-in ============ */
-.sign-in { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-height: 100dvh; padding: 24px; text-align: center; }
-.sign-in h1, .sign-in p { margin: 0; }
-.sign-in p { max-width: 36ch; color: var(--muted); }
+/* The hosted Cognito pages copy this card: see infrastructure/stacks/cognito/1.0.0/branding.tf. */
+.sign-in { display: grid; place-items: center; min-height: 100dvh; padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); }
+.sign-in-card { display: flex; flex-direction: column; align-items: center; gap: 14px; width: min(400px, 100%); padding: 36px 24px 28px; border: 1px solid var(--border); border-radius: 26px; background: var(--surface); text-align: center; animation: rise .5s var(--ease) both; }
+.sign-in .brand-mark { width: 56px; height: 56px; border-radius: 18px; }
+.sign-in h1 { margin: 4px 0 0; font-family: var(--serif); font-size: 36px; font-weight: 500; letter-spacing: -.025em; line-height: 1.1; }
+.sign-in p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.55; text-wrap: balance; }
 .sign-in .sign-in-message { color: var(--danger); }
-.sign-in .button { margin-top: 8px; }
+.sign-in .button { width: 100%; min-height: 48px; margin-top: 10px; }
+@media (min-width: 600px) { .sign-in-card { padding: 44px 40px 36px; } }
+@media (prefers-reduced-motion: reduce) { .sign-in-card { animation: none; } }
 .topbar.searching .account-slot { display: none; }
 @media (min-width: 900px) { .topbar.searching .account-slot { display: inline-flex; } }
+
+/* ============ desktop: use the width, and start the photos higher ============ */
+@media not ((hover: hover) and (pointer: fine)) { .media-tile:not(.selection-mode) .tile-select { display: none; } }
+@media (min-width: 900px) {
+  :root { --page: 1700px; }
+  .hero:not(.has-cover) { flex-flow: row wrap; align-items: center; gap: 8px 16px; padding: 24px 0 18px; text-align: left; }
+  .hero:not(.has-cover) h1 { font-size: 36px; }
+  .hero:not(.has-cover) p { margin: 6px 0 0; }
+  .hero:not(.has-cover) .back { flex-basis: 100%; margin: 0; }
+  .hero:not(.has-cover) .hero-actions { align-items: center; margin: 0 0 0 auto; }
+  /* The top bar already has Upload. */
+  .hero-upload { display: none; }
+  .hero-actions:has(> .hero-upload:only-child) { display: none; }
+  .trash-list, .album-sharing { max-width: 960px; }
+}
+@media (min-width: 1500px) { .album-grid { --cols: 6; } }

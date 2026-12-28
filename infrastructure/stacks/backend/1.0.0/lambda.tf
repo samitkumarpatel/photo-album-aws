@@ -276,6 +276,19 @@ locals {
           proxy_path_rewrite   = "${lambda_path}/$${request.path.proxy}"
           public               = contains(function.public_paths, public_path)
         }
+      },
+      # Browsers send CORS preflights without a token, and the authorizer of an ANY route rejects them with 401. These
+      # routes answer them from a public path instead, so no request without a token reaches a protected handler.
+      {
+        for route in flatten([
+          for public_path, _ in function.http_router : [public_path, "${public_path}/{proxy+}"]
+          if var.api_jwt_authorizer != null && length(function.public_paths) > 0 && !contains(function.public_paths, public_path)
+          ]) : "OPTIONS ${route}" => {
+          lambda_invoke_arn    = aws_lambda_function.this[function_name].invoke_arn
+          lambda_function_name = function_name
+          path_rewrite         = "${function.http_router[function.public_paths[0]]}/preflight"
+          public               = true
+        }
       }
     )
   ]...)

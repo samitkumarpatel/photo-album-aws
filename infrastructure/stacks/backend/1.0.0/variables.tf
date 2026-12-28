@@ -81,7 +81,7 @@ variable "lambda" {
     environment      = optional(map(string), {})
     force_delete     = optional(bool, true)       # ECR repository deletion behavior; set false for prod
     http_router      = optional(map(string), {})  # public path => path handled by the Lambda
-    public_paths     = optional(list(string), []) # http_router paths that need no token when api_jwt_authorizer is set
+    public_paths     = optional(list(string), []) # http_router paths that need no token when api_jwt_authorizer is set; the first also answers CORS preflights for the others
     iam_statements = optional(list(object({       # extra permissions for this function only
       effect    = optional(string, "Allow")
       actions   = list(string)

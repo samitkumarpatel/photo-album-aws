@@ -1,6 +1,6 @@
 # Cognito sign-in and ownership plan
 
-Prepared 2026-12-28. **Phases 1 and 2 are written on `feature/cognito-auth`; nothing is applied or deployed.** Expands §2.8 of [aws-architecture-plan.md](aws-architecture-plan.md).
+Prepared 2026-12-28. **Phases 1 and 2 are live in dev since 2026-12-28, with sign-in required.** Expands §2.8 of [aws-architecture-plan.md](aws-architecture-plan.md).
 
 ## Why now
 
@@ -64,7 +64,7 @@ Browser (SPA) ── one-time code, PKCE ──▶ Cognito managed login
 - `environments/dev`: add `/api/shared` to `http_router`, then mark `/api/shared` and `/actuator` public. The more specific shared route wins over `/api/{proxy+}`.
 - `prod` gets the same module when it has a frontend and domain.
 
-CORS already allows the `Authorization` header, and API Gateway answers preflight itself.
+CORS already allows the `Authorization` header. The authorizer rejects preflights on `ANY` routes with 401, so protected paths also get `OPTIONS` routes without a token. They are answered from a public path.
 
 ### Email in the SES sandbox
 
@@ -154,7 +154,7 @@ LocalStack's free edition has no Cognito, so automated tests supply the gateway'
 | 200 emails a day used up, so codes stop arriving | Refresh tokens keep sign-ins infrequent; alarm on SES send volume; request production access as the group grows |
 | Whoever controls the mailbox can sign in | Inherent to emailed codes. Use a strongly protected mailbox for the admin; consider passkeys later |
 | Email outage locks everyone out | Keep AWS console access as the fallback; consider a second admin |
-| The gateway's own 401 may lack CORS headers, so the browser reports a network error instead of 401 | Check in step 4. Renewing early avoids most cases. If needed, call `/api` through CloudFront, which already routes it on the same origin |
+| Browsers cannot read the gateway's own 401 | Checked live: it carries the CORS headers |
 | `<img>` tags cannot send a token | No effect on AWS, where media URLs are signed. Cognito mode with in-memory storage is unsupported |
 | Frontend and backend deploy separately on push to `main` | The backend stays in `local` mode until the second apply, so either order works |
 | Extra DynamoDB read per album request for ownership | One small key lookup; acceptable |

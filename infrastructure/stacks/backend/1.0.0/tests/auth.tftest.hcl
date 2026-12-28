@@ -30,8 +30,23 @@ run "only_public_paths_skip_the_token" {
       "ANY /api/shared/{proxy+}" = "NONE"
       "ANY /actuator"            = "NONE"
       "ANY /actuator/{proxy+}"   = "NONE"
+      "OPTIONS /api"             = "NONE"
+      "OPTIONS /api/{proxy+}"    = "NONE"
     }
-    error_message = "Every route except public_paths must require a JWT."
+    error_message = "Every route except public_paths and CORS preflights must require a JWT."
+  }
+}
+
+run "preflights_never_reach_a_protected_path" {
+  command = plan
+
+  variables {
+    api_jwt_authorizer = { issuer = "https://issuer.example", audience = ["client"], scopes = ["openid"] }
+  }
+
+  assert {
+    condition     = alltrue([for key, route in local.http_integrations : route.path_rewrite == "/api/shared/preflight" if startswith(key, "OPTIONS ")])
+    error_message = "Preflight routes must be rewritten to a public path."
   }
 }
 

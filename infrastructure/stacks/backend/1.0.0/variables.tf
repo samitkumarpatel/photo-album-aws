@@ -44,6 +44,16 @@ variable "api_route53_zone_id" {
   }
 }
 
+variable "api_jwt_authorizer" {
+  description = "Requires a valid JWT on every API route except the functions' public_paths. Null leaves the API open."
+  type = object({
+    issuer   = string
+    audience = list(string)
+    scopes   = optional(list(string), [])
+  })
+  default = null
+}
+
 variable "api_route_throttling" {
   description = "Optional API Gateway route throttling limits, keyed by route key."
   type = map(object({
@@ -69,9 +79,15 @@ variable "lambda" {
     memory           = optional(number, 1024)     # MB
     timeout          = optional(number, 30)       # seconds
     environment      = optional(map(string), {})
-    force_delete     = optional(bool, true)      # ECR repository deletion behavior; set false for prod
-    http_router      = optional(map(string), {}) # public path => path handled by the Lambda
-    sqs_trigger      = optional(string)          # name of a queue in var.sqs that invokes the function
+    force_delete     = optional(bool, true)       # ECR repository deletion behavior; set false for prod
+    http_router      = optional(map(string), {})  # public path => path handled by the Lambda
+    public_paths     = optional(list(string), []) # http_router paths that need no token when api_jwt_authorizer is set
+    iam_statements = optional(list(object({       # extra permissions for this function only
+      effect    = optional(string, "Allow")
+      actions   = list(string)
+      resources = list(string)
+    })), [])
+    sqs_trigger = optional(string) # name of a queue in var.sqs that invokes the function
   }))
   default = {}
 
@@ -89,6 +105,13 @@ variable "lambda" {
       ]
     ]))
     error_message = "http_router paths must start with / and must not contain spaces."
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for f in var.lambda : [for path in f.public_paths : contains(keys(f.http_router), path)]
+    ]))
+    error_message = "Each public_paths entry must be a path in the same function's http_router."
   }
 
   validation {

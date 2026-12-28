@@ -8,6 +8,7 @@ Terraform provisions the application as one reusable stack per environment. Each
 infrastructure/
   stacks/backend/1.0.0/     versioned, self-contained application backend stack
   stacks/frontend/1.0.0/   per-site private S3 and CloudFront stack, with optional ACM custom domain
+  stacks/cognito/1.0.0/    user pool with emailed one-time codes, first admin, and the SES sender
   stacks/github-actions/1.0.0/ per-repository GitHub Actions deploy role
   stacks/route53/1.0.0/    public hosted zone and ALIAS records pointing at the frontend and API
   modules/api_gateway_http/0.0.1/ shared HTTP API Gateway with routing, logs, CORS, throttling, and optional custom domains
@@ -86,6 +87,18 @@ The OIDC trust policy matches this repository's owner/repository and the `dev` G
 The backend stack creates one shared HTTP API Gateway. A Lambda can define `http_router` as a map from public path to the path handled by the Lambda, for example `http_router = { "/api" = "/router/api" }`. Terraform creates `ANY /api` and `ANY /api/{proxy+}` routes. The exact route forwards to `/router/api`; the proxy route appends the remaining path, so `/api/albums/1` reaches `/router/api/albums/1`. Query strings and request headers pass through the Lambda proxy integration.
 
 API Gateway access logs are enabled in dev and prod and retained for seven days. The stack also supports API level CORS, per route throttling, and a regional custom domain through the `api_*` inputs on the backend module. Set explicit CORS origins before enabling browser CORS; an empty list leaves CORS handling to the application. Custom domains require an ACM certificate in the API's AWS region: pass an existing one as `api_certificate_arn`, or set `api_route53_zone_id` and the stack creates and DNS-validates it. The `dns_alias` output (or `api_custom_domain_target` and `api_custom_domain_hosted_zone_id`) provides the DNS target details.
+
+## Sign-in
+
+`stacks/cognito/1.0.0` creates the user pool, hosted sign-in pages and SES sender. When `api_jwt_authorizer` is set on the backend, every API route needs a Cognito access token except the `public_paths` of each function; dev keeps `/api/shared` and `/actuator` public. SES stays in its sandbox, so each user must also be a confirmed SES address.
+
+Set `admin_email` in `environments/dev/admin.auto.tfvars`, which git ignores. `require_sign_in` defaults to true; pass `-var require_sign_in=false` for the first apply, before the deployed frontend sends tokens. The rollout order is in [docs/cognito-auth-plan.md](../docs/cognito-auth-plan.md).
+
+The API function gets `iam_statements` for managing users in this pool and their SES addresses, in a role of its own. `require_sign_in` also sets the API's `PHOTO_ALBUM_AUTH_MODE`: `gateway` gives each user a private library, `local` keeps one shared library.
+
+Prod has no authorizer yet. On Lambda the API refuses requests without a validated user unless `PHOTO_ALBUM_AUTH_MODE=local` is set, so add the Cognito stack to prod before deploying this version there.
+
+Both stacks have tests that need no AWS access: `terraform init -backend=false && terraform test` in the stack directory.
 
 ## Frontend hosting
 

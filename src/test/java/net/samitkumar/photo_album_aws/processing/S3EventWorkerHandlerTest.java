@@ -1,5 +1,6 @@
 package net.samitkumar.photo_album_aws.processing;
 
+import net.samitkumar.photo_album_aws.users.CurrentUser;
 import com.amazonaws.services.lambda.runtime.events.SQSBatchResponse;
 import com.amazonaws.services.lambda.runtime.events.SQSEvent;
 import net.samitkumar.photo_album_aws.controller.AlbumController.Album;
@@ -33,7 +34,7 @@ class S3EventWorkerHandlerTest {
         storage = new InMemoryMediaStorage();
         handler = new S3EventWorkerHandler(new PhotoProcessor(repository, storage, PosterExtractor.none()));
         albumId = UUID.randomUUID();
-        repository.create(new Album(albumId, "Trip", "", Instant.now(), List.of()));
+        repository.create(CurrentUser.DEFAULT_LIBRARY, new Album(albumId, "Trip", "", Instant.now(), List.of()));
     }
 
     @Test

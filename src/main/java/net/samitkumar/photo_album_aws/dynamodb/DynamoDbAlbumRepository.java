@@ -44,12 +44,11 @@ import java.util.*;
  * Share   SHARE#{token}     META             ALBUM#{albumId}  SHARE#{token}    (ttl at expiresAt; gsi1pk lists an album's shares)
  * </pre>
  *
- * <p>Until sign-in exists every album belongs to one owner, {@value #OWNER}. With Cognito the owner becomes the
- * user's id and nothing else in the key design changes.
+ * <p>The owner is the user's Cognito id, or {@code default} for the library from before accounts existed.
  */
 public class DynamoDbAlbumRepository implements AlbumRepository {
     public static final String OWNER_INDEX = "gsi1";
-    static final String OWNER = "default";
+    private static final String OWNER_PREFIX = "OWNER#";
     private static final String META = "META";
     private static final String PHOTO_PREFIX = "PHOTO#";
     private static final String SHARE_PREFIX = "SHARE#";
@@ -78,9 +77,9 @@ public class DynamoDbAlbumRepository implements AlbumRepository {
     }
 
     @Override
-    public List<Album> findAll() {
+    public List<Album> findAll(String owner) {
         var query = QueryEnhancedRequest.builder()
-                .queryConditional(QueryConditional.keyEqualTo(k -> k.partitionValue("OWNER#" + OWNER)))
+                .queryConditional(QueryConditional.keyEqualTo(k -> k.partitionValue(OWNER_PREFIX + owner)))
                 .build();
         return albums.index(OWNER_INDEX).query(query).stream()
                 .flatMap(page -> page.items().stream())
@@ -88,6 +87,19 @@ public class DynamoDbAlbumRepository implements AlbumRepository {
                 .flatMap(Optional::stream)
                 .sorted(Comparator.comparing(Album::createdAt).reversed())
                 .toList();
+    }
+
+    @Override
+    public Optional<String> ownerOf(UUID albumId) {
+        var album = albums.getItem(GetItemEnhancedRequest.builder().consistentRead(true)
+                .key(Key.builder().partitionValue(albumPk(albumId)).sortValue(META).build()).build());
+        return Optional.ofNullable(album).map(AlbumItem::getGsi1pk).filter(key -> key.startsWith(OWNER_PREFIX)).map(key -> key.substring(OWNER_PREFIX.length()));
+    }
+
+    @Override
+    public boolean hasAlbums(String owner) {
+        var query = QueryEnhancedRequest.builder().queryConditional(QueryConditional.keyEqualTo(k -> k.partitionValue(OWNER_PREFIX + owner))).limit(1).build();
+        return albums.index(OWNER_INDEX).query(query).stream().anyMatch(page -> !page.items().isEmpty());
     }
 
     @Override
@@ -117,11 +129,11 @@ public class DynamoDbAlbumRepository implements AlbumRepository {
     }
 
     @Override
-    public void create(Album album) {
+    public void create(String owner, Album album) {
         var item = new AlbumItem();
         item.setPk(albumPk(album.id()));
         item.setSk(META);
-        item.setGsi1pk("OWNER#" + OWNER);
+        item.setGsi1pk(OWNER_PREFIX + owner);
         item.setGsi1sk("ALBUM#" + album.id());
         item.setEntityType("ALBUM");
         item.setAlbumId(album.id().toString());
@@ -303,8 +315,8 @@ public class DynamoDbAlbumRepository implements AlbumRepository {
         } catch (ConditionalCheckFailedException e) { return Optional.empty(); }
     }
 
-    @Override public void putTrash(String key, String json) {
-        var item = new MetadataItem(); item.setPk("TRASH#" + OWNER); item.setSk(key); item.setJson(json);
+    @Override public void putTrash(String owner, String key, String json) {
+        var item = new MetadataItem(); item.setPk("TRASH#" + owner); item.setSk(key); item.setJson(json);
         metadata.putItem(item);
     }
 
@@ -325,33 +337,33 @@ public class DynamoDbAlbumRepository implements AlbumRepository {
             throw e;
         }
     }
-    @Override public Map<String, String> listTrash(String prefix) {
+    @Override public Map<String, String> listTrash(String owner, String prefix) {
         var result = new TreeMap<String, String>();
-        var condition = prefix.isEmpty() ? QueryConditional.keyEqualTo(k -> k.partitionValue("TRASH#" + OWNER))
-                : QueryConditional.sortBeginsWith(Key.builder().partitionValue("TRASH#" + OWNER).sortValue(prefix).build());
+        var condition = prefix.isEmpty() ? QueryConditional.keyEqualTo(k -> k.partitionValue("TRASH#" + owner))
+                : QueryConditional.sortBeginsWith(Key.builder().partitionValue("TRASH#" + owner).sortValue(prefix).build());
         var query = QueryEnhancedRequest.builder().consistentRead(true).queryConditional(condition).build();
         metadata.query(query).items().forEach(item -> result.put(item.getSk(), item.getJson()));
         return result;
     }
-    @Override public void deleteTrash(String prefix) {
-        listTrash(prefix).keySet().forEach(key -> metadata.deleteItem(Key.builder().partitionValue("TRASH#" + OWNER).sortValue(key).build()));
+    @Override public void deleteTrash(String owner, String prefix) {
+        listTrash(owner, prefix).keySet().forEach(key -> metadata.deleteItem(Key.builder().partitionValue("TRASH#" + owner).sortValue(key).build()));
     }
 
-    @Override public void putPreference(String key, String json) {
+    @Override public void putPreference(String owner, String key, String json) {
         var item = new MetadataItem();
-        item.setPk("PREFERENCES#" + OWNER); item.setSk(key); item.setJson(json);
+        item.setPk("PREFERENCES#" + owner); item.setSk(key); item.setJson(json);
         metadata.putItem(item);
     }
-    @Override public Map<String, String> listPreferences(String prefix) {
+    @Override public Map<String, String> listPreferences(String owner, String prefix) {
         var result = new TreeMap<String, String>();
-        var condition = prefix.isEmpty() ? QueryConditional.keyEqualTo(k -> k.partitionValue("PREFERENCES#" + OWNER))
-                : QueryConditional.sortBeginsWith(Key.builder().partitionValue("PREFERENCES#" + OWNER).sortValue(prefix).build());
+        var condition = prefix.isEmpty() ? QueryConditional.keyEqualTo(k -> k.partitionValue("PREFERENCES#" + owner))
+                : QueryConditional.sortBeginsWith(Key.builder().partitionValue("PREFERENCES#" + owner).sortValue(prefix).build());
         metadata.query(QueryEnhancedRequest.builder().consistentRead(true).queryConditional(condition).build()).items()
                 .forEach(item -> result.put(item.getSk(), item.getJson()));
         return result;
     }
-    @Override public void deletePreference(String key) {
-        metadata.deleteItem(Key.builder().partitionValue("PREFERENCES#" + OWNER).sortValue(key).build());
+    @Override public void deletePreference(String owner, String key) {
+        metadata.deleteItem(Key.builder().partitionValue("PREFERENCES#" + owner).sortValue(key).build());
     }
 
     /* ---------- helpers ---------- */

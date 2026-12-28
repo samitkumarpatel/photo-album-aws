@@ -1,5 +1,6 @@
 package net.samitkumar.photo_album_aws.processing;
 
+import net.samitkumar.photo_album_aws.users.CurrentUser;
 import net.samitkumar.photo_album_aws.controller.AlbumController.Album;
 import net.samitkumar.photo_album_aws.controller.AlbumController.Photo;
 import net.samitkumar.photo_album_aws.controller.AlbumController.PhotoStatus;
@@ -34,7 +35,7 @@ class PhotoProcessorTest {
         storage = new InMemoryMediaStorage();
         processor = new PhotoProcessor(repository, storage, PosterExtractor.none());
         albumId = UUID.randomUUID();
-        repository.create(new Album(albumId, "Trip", "", Instant.now(), List.of()));
+        repository.create(CurrentUser.DEFAULT_LIBRARY, new Album(albumId, "Trip", "", Instant.now(), List.of()));
     }
 
     @Test
@@ -196,7 +197,7 @@ class PhotoProcessorTest {
                 return super.replacePhotoIfCurrent(album, photo, expectedObjectKey);
             }
         };
-        repository.create(new Album(albumId, "Trip", "", Instant.now(), List.of()));
+        repository.create(CurrentUser.DEFAULT_LIBRARY, new Album(albumId, "Trip", "", Instant.now(), List.of()));
         processor = new PhotoProcessor(repository, storage, PosterExtractor.none());
         Photo photo = upload("image/png", TestMedia.png(50, 50, false));
 

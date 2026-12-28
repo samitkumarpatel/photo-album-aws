@@ -873,3 +873,12 @@ main:has(.selection-bar) { padding-bottom: calc(180px + env(safe-area-inset-bott
 .share-expiry-row .field { min-width: 0; margin: 0; }
 .share-expiry-row input, .share-expiry-row select { min-width: 0; min-height: 44px; padding: 10px 6px; }
 .share-expiry-row input::-webkit-date-and-time-value { min-width: 0; text-align: left; }
+
+/* ============ sign-in ============ */
+.sign-in { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-height: 100dvh; padding: 24px; text-align: center; }
+.sign-in h1, .sign-in p { margin: 0; }
+.sign-in p { max-width: 36ch; color: var(--muted); }
+.sign-in .sign-in-message { color: var(--danger); }
+.sign-in .button { margin-top: 8px; }
+.topbar.searching .account-slot { display: none; }
+@media (min-width: 900px) { .topbar.searching .account-slot { display: inline-flex; } }

@@ -2,6 +2,8 @@ package net.samitkumar.photo_album_aws.controller;
 
 import net.samitkumar.photo_album_aws.*;
 import net.samitkumar.photo_album_aws.repository.AlbumRepository;
+import net.samitkumar.photo_album_aws.users.AccessInterceptor;
+import net.samitkumar.photo_album_aws.users.CurrentUser;
 import net.samitkumar.photo_album_aws.media.MediaSize;
 import net.samitkumar.photo_album_aws.media.MediaUrlSigner;
 import net.samitkumar.photo_album_aws.media.MediaUrls;
@@ -49,20 +51,22 @@ public class AlbumController {
     private final MediaUrlSigner mediaUrlSigner;
     private final ProcessingTrigger processingTrigger;
     private final PhotoHistory history;
+    private final CurrentUser currentUser;
     /** Off until email delivery and recipient verification exist: a recipient email is only an unverified label. */
     private final boolean emailSharingEnabled;
 
     public AlbumController(AlbumRepository repository, MediaStorage mediaStorage, UploadUrlSigner uploadUrlSigner,
-                           MediaUrlSigner mediaUrlSigner, ProcessingTrigger processingTrigger) {
-        this(repository, mediaStorage, uploadUrlSigner, mediaUrlSigner, processingTrigger, false);
+                           MediaUrlSigner mediaUrlSigner, ProcessingTrigger processingTrigger, CurrentUser currentUser) {
+        this(repository, mediaStorage, uploadUrlSigner, mediaUrlSigner, processingTrigger, currentUser, false);
     }
 
     @Autowired
     public AlbumController(AlbumRepository repository, MediaStorage mediaStorage, UploadUrlSigner uploadUrlSigner,
-                           MediaUrlSigner mediaUrlSigner, ProcessingTrigger processingTrigger,
+                           MediaUrlSigner mediaUrlSigner, ProcessingTrigger processingTrigger, CurrentUser currentUser,
                            @Value("${spring.application.sharing.email-enabled:false}") boolean emailSharingEnabled) {
         this.emailSharingEnabled = emailSharingEnabled;
         this.repository = repository;
+        this.currentUser = currentUser;
         this.mediaStorage = mediaStorage;
         this.uploadUrlSigner = uploadUrlSigner;
         this.mediaUrlSigner = mediaUrlSigner;
@@ -72,14 +76,14 @@ public class AlbumController {
 
     @GetMapping
     public List<AlbumResponse> listAlbums() {
-        return repository.findAll().stream().map(this::ownerView).toList();
+        return repository.findAll(currentUser.library()).stream().map(this::ownerView).toList();
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public AlbumResponse createAlbum(@Valid @RequestBody CreateAlbum request) {
         var album = new Album(UUID.randomUUID(), request.name().trim(), request.description() == null ? "" : request.description().trim(), Instant.now(), List.of());
-        repository.create(album);
+        repository.create(currentUser.library(), album);
         return ownerView(album);
     }
 
@@ -93,13 +97,14 @@ public class AlbumController {
         for (SelectedMedia selected : request.items().stream().distinct().toList()) {
             if (selected == null || selected.albumId() == null || selected.photoId() == null)
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid media selection");
+            AccessInterceptor.requireOwner(repository, currentUser.library(), selected.albumId());
             Photo photo = requirePhoto(requireAlbum(selected.albumId()), selected.photoId());
             if (photo.status() != PhotoStatus.READY)
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Wait for selected items to finish processing");
             sources.add(photo);
         }
         var album = new Album(UUID.randomUUID(), request.name().trim(), request.description() == null ? "" : request.description().trim(), Instant.now(), List.of());
-        repository.create(album);
+        repository.create(currentUser.library(), album);
         try {
             for (Photo source : sources) {
                 UUID id = UUID.randomUUID();

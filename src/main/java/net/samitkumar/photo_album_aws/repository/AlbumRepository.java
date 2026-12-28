@@ -19,8 +19,14 @@ import java.util.UUID;
  */
 public interface AlbumRepository {
 
-    /** All albums with their photos, newest album first. */
-    List<Album> findAll();
+    /** All albums of one owner with their photos, newest album first. */
+    List<Album> findAll(String owner);
+
+    /** The album's owner, also while the album is deleted but recoverable. Empty if it does not exist. */
+    Optional<String> ownerOf(UUID albumId);
+
+    /** Whether the owner has any album, counting deleted but recoverable ones. */
+    boolean hasAlbums(String owner);
 
     Optional<Album> findById(UUID albumId);
 
@@ -30,7 +36,7 @@ public interface AlbumRepository {
     Optional<Photo> findPhotoIncludingDeleted(UUID albumId, UUID photoId);
 
     /** Stores a new album. Its photo list is ignored. */
-    void create(Album album);
+    void create(String owner, Album album);
 
     /** Changes name and/or description; a null argument keeps the current value. Empty if the album does not exist. */
     Optional<Album> update(UUID albumId, String name, String description);
@@ -81,13 +87,13 @@ public interface AlbumRepository {
     java.util.Map<String, String> listMetadata(UUID albumId, String prefix);
     void deleteMetadata(UUID albumId, String prefix);
 
-    /** Preferences for the current single owner, independent of album deletion. Keys are exact on deletion. */
-    void putPreference(String key, String json);
-    java.util.Map<String, String> listPreferences(String prefix);
-    void deletePreference(String key);
+    /** One owner's preferences, independent of album deletion. Keys are exact on deletion. */
+    void putPreference(String owner, String key, String json);
+    java.util.Map<String, String> listPreferences(String owner, String prefix);
+    void deletePreference(String owner, String key);
 
-    /** Recovery records are independent of album partitions and are not listed as albums. */
-    void putTrash(String key, String json);
-    java.util.Map<String, String> listTrash(String prefix);
-    void deleteTrash(String prefix);
+    /** One owner's recovery records, independent of album partitions and not listed as albums. */
+    void putTrash(String owner, String key, String json);
+    java.util.Map<String, String> listTrash(String owner, String prefix);
+    void deleteTrash(String owner, String prefix);
 }

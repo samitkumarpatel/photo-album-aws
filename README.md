@@ -72,7 +72,7 @@ Creative metadata uses `EXTRA#` records within existing DynamoDB album partition
 
 Selective editing uses recipe schema version 3. Brush paths and gradients use source-relative coordinates; portrait snapshots are embedded PNG masks capped at 1024 pixels on the longest edge. The renderer applies local adjustments after global corrections, before replacement backgrounds and captions/watermarks. The saved viewing image is flattened, while the retained source and recipe remain editable. Personal color presets keep their separate version 2 format and exclude masks.
 
-Security additions (account sign-in, ownership and password-protected links) and subscription enforcement remain deferred until after the photo and album work, as requested for development.
+Email-code sign-in, private libraries and user management are described in [docs/cognito-auth-plan.md](docs/cognito-auth-plan.md); local development needs no sign-in. Password-protected links and subscription enforcement remain deferred until after the photo and album work, as requested for development.
 
 ### Creative API
 

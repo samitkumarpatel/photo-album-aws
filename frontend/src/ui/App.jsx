@@ -415,7 +415,7 @@ function AlbumHeader({ album, items, back, children }) {
     {back && <div className="album-breadcrumb">{back}</div>}
     <div className="album-heading">
       {cover && <img className="album-heading-cover" src={cover} alt="" />}
-      <div className="album-heading-copy"><h1>{album.name}</h1>
+      <div className="album-heading-copy"><h1>{album.name}</h1>{album.owner && <p className="album-owner">Album of {album.owner}</p>}
         <div className="album-meta"><span>{countLabel(items)}</span>{album.shares != null && <SharingBadge album={album} />}</div>
         {album.description && <p className="album-description">{album.description}</p>}
       </div>
@@ -453,7 +453,7 @@ function Library() {
   const { albums, loading, error, query, setQuery, refresh, createAlbum } = useUI()
   const [sort, setSort] = useState('recent')
   const filtered = albums
-    .filter(album => matches(album.name + ' ' + (album.description || '') + ' ' + (album.photos || []).map(item => item.filename).join(' '), query))
+    .filter(album => matches(album.name + ' ' + (album.owner || '') + ' ' + (album.description || '') + ' ' + (album.photos || []).map(item => item.filename).join(' '), query))
     .sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name) : new Date(b.createdAt) - new Date(a.createdAt))
   const total = albums.reduce((sum, album) => sum + (album.photos?.length || 0), 0)
   return <main id="main" className="page">
@@ -559,6 +559,7 @@ function AlbumCard({ album, index }) {
       </span>
     </span>
     <span className="album-title">{album.name}</span>
+    {album.owner && <span className="album-owner">{album.owner}</span>}
     <SharingBadge album={album} />
     <span className="album-meta">{photos.length ? plural(photos.length, 'item') : 'Created ' + new Date(album.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
   </Link>
@@ -1192,7 +1193,7 @@ function UploadDialog({ albums, albumId, initialFiles, close, onCreate, onUpload
       </Empty> : <>
       <label className="field">Album
         <select data-autofocus value={selected} onChange={e => setSelected(e.target.value)} disabled={locked}>
-          {albums.map(album => <option value={album.id} key={album.id}>{album.name}</option>)}
+          {albums.map(album => <option value={album.id} key={album.id}>{album.name}{album.owner ? ' · ' + album.owner : ''}</option>)}
         </select>
       </label>
       <button type="button" className={'drop-zone' + (dragging ? ' dragging' : '') + (queue.length ? ' compact' : '')} disabled={busy}
@@ -1275,7 +1276,7 @@ function SharingPage() {
   const shared = albums.filter(a => activeShares(a).length)
   return <main id="main" className="page"><Hero title="Sharing" description="See active album links and manage their expiry or revoke access." />
     {error && <ErrorNotice message={error} retry={refresh} />}
-    {loading ? <PageLoader label="Loading sharing…" /> : error && !albums.length ? null : !shared.length ? <Empty icon={Share2} title="No active share links" description="Your albums are private. Open an album to create a link." /> : shared.map(a => <section className="album-sharing" key={a.id}><Link to={'/albums/' + a.id}>{a.name}</Link><SharingBadge album={a} /><button className="button secondary" onClick={() => setManaging(a.id)}>Manage links</button></section>)}
+    {loading ? <PageLoader label="Loading sharing…" /> : error && !albums.length ? null : !shared.length ? <Empty icon={Share2} title="No active share links" description="Your albums are private. Open an album to create a link." /> : shared.map(a => <section className="album-sharing" key={a.id}><Link to={'/albums/' + a.id}>{a.name}{a.owner ? ' · ' + a.owner : ''}</Link><SharingBadge album={a} /><button className="button secondary" onClick={() => setManaging(a.id)}>Manage links</button></section>)}
     {managing && albums.find(a => a.id === managing) && <ShareDialog album={albums.find(a => a.id === managing)} close={() => setManaging(null)} notify={notify} onChanged={refresh} />}
   </main>
 }

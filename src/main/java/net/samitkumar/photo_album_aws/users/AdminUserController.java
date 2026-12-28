@@ -49,14 +49,14 @@ class AdminUserController {
         users.setEnabled(userId, request.enabled());
     }
 
-    /** Refused while the person has albums, deleted ones included: nobody could open or delete them afterwards. */
+    /** Refused while the person has albums, deleted ones included: they would be left without an owner. */
     @DeleteMapping("/{userId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void remove(@PathVariable String userId) {
         notSelf(userId);
         String library = currentUser.libraryOf(userId);
         if (repository.hasAlbums(library))
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "This person still has albums. Turn off their access instead, or ask them to delete their albums first.");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This person still has albums. Turn off their access instead, or delete the albums first, also from Recently Deleted.");
         users.remove(userId);
         repository.listPreferences(library, "").keySet().forEach(key -> repository.deletePreference(library, key));
     }

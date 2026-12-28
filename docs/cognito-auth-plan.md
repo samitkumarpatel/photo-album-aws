@@ -42,7 +42,8 @@ Browser (SPA) ── one-time code, PKCE ──▶ Cognito managed login
 | API credential | **Access token**, not ID token | Meant for APIs. The gateway requires scope `openid`, which ID tokens do not carry |
 | Enforcement | **API Gateway validates tokens.** No Spring Security | A small Terraform change, and strangers are rejected before Lambda runs. In Phase 2 the API reads the user from the already validated token |
 | Owner id | Token `sub` | Stable, unlike email |
-| Another user's album | 404, not 403 | Does not reveal that the album exists |
+| Who manages what | Everyone manages only their own albums. **Admins see and manage everyone's**, including Recently Deleted; what an admin deletes stays with its owner. Editor presets stay personal | Requested 2026-12-28 |
+| Another user's album, for a non-admin | 404, not 403 | Does not reveal that the album exists |
 | Frontend library | `oidc-client-ts` only | Standard OIDC; far smaller than Amplify. `api.js` needs the token outside React, so a React wrapper adds nothing |
 | Token storage | `localStorage`, renewed on demand; refresh token 7 days, rotated | Per-tab storage would mean a new emailed code for many new tabs, against a limit of 200 emails a day. An injected script could read it, so keep third-party scripts out |
 
@@ -122,7 +123,7 @@ Infrastructure is applied **twice**: before the merge and after it. The API keep
 - The address is trimmed and lower-cased, and shown again after adding: a typo could give a stranger access.
 - Reject an email that is already in use. If it is already confirmed in SES, reuse it. An admin cannot disable or remove their own account.
 - Disabling blocks new sign-ins and renewals, but an access token already issued lasts up to 1 hour. Shorten its lifetime if that is too long.
-- A user who still has albums, deleted ones included, **cannot be removed**, because nobody could reach those albums afterwards. Turn off their access instead.
+- A user who still has albums, deleted ones included, **cannot be removed**, because the albums would be left without an owner. Delete the albums first or turn off their access instead.
 - IAM: the API Lambda has its own role with these permissions, limited to this pool, plus SES create, read, tag and delete on identities, with an explicit deny on deleting the sending domain and the first admin's address. The worker does not get them.
 
 ### Existing data
@@ -137,7 +138,7 @@ Open sign-up (with storage quotas), Google sign-in, passkeys, custom login domai
 
 ## Tests
 
-- **Isolation:** user B gets 404 on every `/api/albums/{albumId}` route of user A. Enumerate routes from Spring's mappings so new ones are included automatically.
+- **Isolation:** user B, unless an admin, gets 404 on every `/api/albums/{albumId}` route of user A. Enumerate routes from Spring's mappings so new ones are included automatically.
 - **Claims:** an owner route called without gateway claims is refused, even with an `Authorization` header.
 - **Admin:** a normal user gets 403 on every `/api/admin` route; duplicates and self-removal are rejected; a failed SES step leaves no account; resend and remove never touch the sending domain.
 - **Repository contract:** owner scoping, run against memory and LocalStack.

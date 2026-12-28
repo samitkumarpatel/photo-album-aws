@@ -40,7 +40,7 @@ abstract class AlbumRepositoryContract {
     @Test void ownersSeeOnlyTheirOwnAlbumsTrashAndPreferences() {
         String a = "owner-" + UUID.randomUUID(), b = "owner-" + UUID.randomUUID();
         var album = album("Private", Instant.now());
-        assertFalse(repository().hasAlbums(a)); assertTrue(repository().ownerOf(album.id()).isEmpty());
+        assertFalse(repository().hasAlbums(a)); assertFalse(repository().owners().contains(a)); assertTrue(repository().ownerOf(album.id()).isEmpty());
         repository().create(a, album);
         repository().putTrash(a, "t", "a"); repository().putPreference(a, "p", "a"); repository().putPreference(b, "p", "b");
         assertEquals(List.of(album.id()), repository().findAll(a).stream().map(Album::id).toList());
@@ -50,6 +50,7 @@ abstract class AlbumRepositoryContract {
         assertEquals("a", repository().listTrash(a, "").get("t")); assertEquals("a", repository().listPreferences(a, "").get("p"));
         repository().setAlbumDeleted(album.id(), false, true);
         assertEquals(a, repository().ownerOf(album.id()).orElseThrow()); assertTrue(repository().hasAlbums(a));
+        assertTrue(repository().owners().contains(a)); assertFalse(repository().owners().contains(b));
         repository().setAlbumDeleted(album.id(), true, false); repository().update(album.id(), "Renamed", null);
         assertEquals(a, repository().ownerOf(album.id()).orElseThrow());
         repository().delete(album.id()); assertTrue(repository().ownerOf(album.id()).isEmpty());

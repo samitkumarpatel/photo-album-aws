@@ -1,6 +1,7 @@
 package net.samitkumar.photo_album_aws.users;
 
 import net.samitkumar.photo_album_aws.repository.AlbumRepository;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.context.annotation.Bean;
@@ -11,6 +12,8 @@ import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.cognitoidentityprovider.CognitoIdentityProviderClient;
 import software.amazon.awssdk.services.sesv2.SesV2Client;
 
+import java.util.Map;
+
 @Configuration(proxyBeanMethods = false)
 class UsersConfiguration {
 
@@ -18,11 +21,12 @@ class UsersConfiguration {
     @Bean
     CurrentUser currentUser(@Value("${spring.application.auth.mode:}") String mode,
                             @Value("${spring.application.auth.default-library-user-id:}") String defaultLibraryUserId,
-                            @Value("${AWS_LAMBDA_FUNCTION_NAME:}") String lambdaFunction) {
+                            @Value("${AWS_LAMBDA_FUNCTION_NAME:}") String lambdaFunction,
+                            ObjectProvider<UserDirectory> users) {
         String effective = !mode.isBlank() ? mode : lambdaFunction.isBlank() ? "local" : "gateway";
         return switch (effective) {
             case "local" -> CurrentUser.local();
-            case "gateway" -> new GatewayUser(defaultLibraryUserId);
+            case "gateway" -> new GatewayUser(defaultLibraryUserId, () -> users.stream().findFirst().map(UserDirectory::emails).orElse(Map.of()));
             default -> throw new IllegalStateException("spring.application.auth.mode must be local or gateway, not " + mode);
         };
     }

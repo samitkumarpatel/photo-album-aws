@@ -76,7 +76,13 @@ public class AlbumController {
 
     @GetMapping
     public List<AlbumResponse> listAlbums() {
-        return repository.findAll(currentUser.library()).stream().map(this::ownerView).toList();
+        var user = currentUser.get();
+        if (!user.admin()) return repository.findAll(user.library()).stream().map(album -> ownerView(album, null)).toList();
+        record Owned(Album album, String owner) {}
+        return repository.owners().stream()
+                .flatMap(owner -> repository.findAll(owner).stream().map(album -> new Owned(album, currentUser.ownerLabel(owner))))
+                .sorted(Comparator.comparing((Owned owned) -> owned.album().createdAt()).reversed())
+                .map(owned -> ownerView(owned.album(), owned.owner())).toList();
     }
 
     @PostMapping
@@ -97,7 +103,7 @@ public class AlbumController {
         for (SelectedMedia selected : request.items().stream().distinct().toList()) {
             if (selected == null || selected.albumId() == null || selected.photoId() == null)
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid media selection");
-            AccessInterceptor.requireOwner(repository, currentUser.library(), selected.albumId());
+            AccessInterceptor.requireAccess(repository, currentUser.get(), selected.albumId());
             Photo photo = requirePhoto(requireAlbum(selected.albumId()), selected.photoId());
             if (photo.status() != PhotoStatus.READY)
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Wait for selected items to finish processing");
@@ -457,7 +463,7 @@ public class AlbumController {
         Album album = shared.album();
         var photos = album.photos().stream().filter(AlbumController::sharedVisible)
                 .map(p -> photoResponse(p, sharedPath(token, p.id()), sharedMediaExpiry(shared.expiresAt()))).toList();
-        return new AlbumResponse(album.id(), album.name(), album.description(), album.createdAt(), photos, null, CreativeController.presentation(repository, album.id()), AlbumOrganizationController.photoOrder(repository, album));
+        return new AlbumResponse(album.id(), album.name(), album.description(), album.createdAt(), photos, null, CreativeController.presentation(repository, album.id()), AlbumOrganizationController.photoOrder(repository, album), null);
     }
 
     public Instant sharedStatus(String token) { return requireSharedAlbum(token).expiresAt(); }
@@ -488,6 +494,10 @@ public class AlbumController {
 
     /** Owner view: hides uploads whose intent expired and removes them, so abandoned uploads never pile up. */
     private AlbumResponse ownerView(Album album) {
+        return ownerView(album, currentUser.get().admin() ? repository.ownerOf(album.id()).map(currentUser::ownerLabel).orElse(null) : null);
+    }
+
+    private AlbumResponse ownerView(Album album, String owner) {
         Instant now = Instant.now();
         List<PhotoResponse> photos = new ArrayList<>();
         var favorites = repository.listMetadata(album.id(), "FAVORITE#");
@@ -495,7 +505,7 @@ public class AlbumController {
             if (photo.status() == PhotoStatus.UPLOADING && !photo.uploadExpiresAt().isAfter(now)) discardStaleUpload(album.id(), photo);
             else photos.add(photoResponse(photo, ownerPath(album.id(), photo.id()), null).withFavorite(favorites.containsKey("FAVORITE#" + photo.id())));
         }
-        return new AlbumResponse(album.id(), album.name(), album.description(), album.createdAt(), photos, listShares(album.id()), CreativeController.presentation(repository, album.id()), AlbumOrganizationController.photoOrder(repository, album));
+        return new AlbumResponse(album.id(), album.name(), album.description(), album.createdAt(), photos, listShares(album.id()), CreativeController.presentation(repository, album.id()), AlbumOrganizationController.photoOrder(repository, album), owner);
     }
 
     private PhotoResponse photoResponse(Photo p, String apiPath, Instant notAfter) {
@@ -713,10 +723,10 @@ public class AlbumController {
     public record UploadIntent(UUID photoId, String uploadUrl, String method, Map<String, String> headers, Instant expiresAt) {}
     public record ReplacementUploadIntent(UUID uploadId, int version, String uploadUrl, String method,
                                           Map<String, String> headers, Instant expiresAt) {}
-    /** An album as the API returns it. */
-    public record AlbumResponse(UUID id, String name, String description, Instant createdAt, List<PhotoResponse> photos, List<ShareResponse> shares, CreativeController.Presentation presentation, List<UUID> photoOrder) {
+    /** An album as the API returns it. {@code owner} is set only for an admin looking at someone else's album. */
+    public record AlbumResponse(UUID id, String name, String description, Instant createdAt, List<PhotoResponse> photos, List<ShareResponse> shares, CreativeController.Presentation presentation, List<UUID> photoOrder, String owner) {
         public AlbumResponse(UUID id, String name, String description, Instant createdAt, List<PhotoResponse> photos, List<ShareResponse> shares, CreativeController.Presentation presentation) {
-            this(id, name, description, createdAt, photos, shares, presentation, List.of());
+            this(id, name, description, createdAt, photos, shares, presentation, List.of(), null);
         }
         public AlbumResponse(UUID id, String name, String description, Instant createdAt, List<PhotoResponse> photos, List<ShareResponse> shares) {
             this(id, name, description, createdAt, photos, shares, null);

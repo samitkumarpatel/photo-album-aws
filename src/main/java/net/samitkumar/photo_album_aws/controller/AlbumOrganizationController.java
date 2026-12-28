@@ -73,11 +73,12 @@ public class AlbumOrganizationController {
         if (photo.status() == PhotoStatus.UPLOADING) throw error(HttpStatus.CONFLICT, "Cancel this upload before deleting it.");
         var entry = new TrashEntry(UUID.randomUUID(), albumId, photoId, album.name(), photo.filename(), "photo", 1,
                 photo.status(), Instant.now(), Instant.now().plus(30, ChronoUnit.DAYS));
-        repository.putTrash(currentUser.library(), entry.id().toString(), PhotoHistory.JSON.writeValueAsString(entry));
+        String owner = ownerOf(albumId);
+        repository.putTrash(owner, entry.id().toString(), PhotoHistory.JSON.writeValueAsString(entry));
         if (repository.updatePhotoStatus(albumId, photoId, photo.status(), PhotoStatus.TRASHED).isEmpty()) {
-            repository.deleteTrash(currentUser.library(), entry.id().toString()); throw error(HttpStatus.CONFLICT, "The photo changed. Try again.");
+            repository.deleteTrash(owner, entry.id().toString()); throw error(HttpStatus.CONFLICT, "The photo changed. Try again.");
         }
-        return view(entry);
+        return view(new Deleted(owner, entry));
     }
 
     @PostMapping("/albums/{albumId}/trash")
@@ -85,12 +86,13 @@ public class AlbumOrganizationController {
         Album album = album(albumId);
         var entry = new TrashEntry(UUID.randomUUID(), albumId, null, album.name(), album.name(), "album", album.photos().size(),
                 null, Instant.now(), Instant.now().plus(30, ChronoUnit.DAYS));
-        repository.putTrash(currentUser.library(), entry.id().toString(), PhotoHistory.JSON.writeValueAsString(entry));
+        String owner = ownerOf(albumId);
+        repository.putTrash(owner, entry.id().toString(), PhotoHistory.JSON.writeValueAsString(entry));
         if (!repository.setAlbumDeleted(albumId, false, true)) {
-            repository.deleteTrash(currentUser.library(), entry.id().toString()); throw error(HttpStatus.CONFLICT, "The album changed. Try again.");
+            repository.deleteTrash(owner, entry.id().toString()); throw error(HttpStatus.CONFLICT, "The album changed. Try again.");
         }
         revokeLinks(albumId);
-        return view(entry);
+        return view(new Deleted(owner, entry));
     }
 
     private void revokeLinks(UUID albumId) {
@@ -99,8 +101,17 @@ public class AlbumOrganizationController {
         }
     }
 
-    private List<TrashEntry> entries() {
-        return repository.listTrash(currentUser.library(), "").values().stream().map(json -> PhotoHistory.JSON.readValue(json, TrashEntry.class)).toList();
+    /** Deleted items stay with the album's owner, so the owner can restore what an admin deleted. */
+    private record Deleted(String owner, TrashEntry entry) {}
+    private String ownerOf(UUID albumId) { return repository.ownerOf(albumId).orElseThrow(() -> error(HttpStatus.NOT_FOUND, "Album not found")); }
+
+    /** The libraries whose deleted items the caller may manage. */
+    private Collection<String> libraries() {
+        var user = currentUser.get();
+        return user.admin() ? repository.owners() : List.of(user.library());
+    }
+    private List<Deleted> entries(String owner, String prefix) {
+        return repository.listTrash(owner, prefix).values().stream().map(json -> new Deleted(owner, PhotoHistory.JSON.readValue(json, TrashEntry.class))).toList();
     }
     private boolean isDeleted(TrashEntry entry) {
         return entry.photoId() == null ? repository.findDeletedById(entry.albumId()).isPresent()
@@ -111,21 +122,21 @@ public class AlbumOrganizationController {
     public List<TrashView> trash() {
         // Lambda has no persistent scheduler. Reclaim expired entries when trash is accessed;
         // keep tombstones until media deletion succeeds so transient storage errors can be retried.
-        var entries = entries();
-        for (var entry : entries) if (!entry.expiresAt().isAfter(Instant.now())) purgeEntry(entry);
-        return entries.stream().filter(e -> e.expiresAt().isAfter(Instant.now())).filter(this::isDeleted)
-                .sorted(Comparator.comparing(TrashEntry::deletedAt).reversed()).map(this::view).toList();
+        var entries = libraries().stream().flatMap(owner -> entries(owner, "").stream()).toList();
+        for (var deleted : entries) if (!deleted.entry().expiresAt().isAfter(Instant.now())) purgeEntry(deleted);
+        return entries.stream().filter(d -> d.entry().expiresAt().isAfter(Instant.now())).filter(d -> isDeleted(d.entry()))
+                .sorted(Comparator.comparing((Deleted d) -> d.entry().deletedAt()).reversed()).map(this::view).toList();
     }
 
-    private TrashEntry entry(UUID id) {
-        var json = repository.listTrash(currentUser.library(), id.toString()).get(id.toString());
-        if (json == null) throw error(HttpStatus.NOT_FOUND, "Deleted item not found");
-        return PhotoHistory.JSON.readValue(json, TrashEntry.class);
+    private Deleted deleted(UUID id) {
+        return libraries().stream().flatMap(owner -> entries(owner, id.toString()).stream()).findFirst()
+                .orElseThrow(() -> error(HttpStatus.NOT_FOUND, "Deleted item not found"));
     }
-    private TrashView view(TrashEntry entry) {
+    private TrashView view(Deleted deleted) {
+        var entry = deleted.entry();
         String preview = entry.expiresAt().isAfter(Instant.now()) ? previewPhoto(entry)
                 .map(p -> albums.mediaUrl(p, MediaSize.THUMBNAIL, previewPath(entry), entry.expiresAt())).orElse(null) : null;
-        return new TrashView(entry.id(), entry.albumId(), entry.photoId(), entry.albumName(), entry.name(), entry.kind(), entry.count(), entry.deletedAt(), entry.expiresAt(), preview);
+        return new TrashView(entry.id(), entry.albumId(), entry.photoId(), entry.albumName(), entry.name(), entry.kind(), entry.count(), entry.deletedAt(), entry.expiresAt(), preview, currentUser.ownerLabel(deleted.owner()));
     }
 
     private static String previewPath(TrashEntry entry) { return "/api/trash/" + entry.id() + "/preview"; }
@@ -148,7 +159,7 @@ public class AlbumOrganizationController {
 
     @GetMapping("/trash/{id}/preview")
     public ResponseEntity<StreamingResponseBody> preview(@PathVariable UUID id) {
-        var entry = entry(id);
+        var entry = deleted(id).entry();
         if (!entry.expiresAt().isAfter(Instant.now())) throw error(HttpStatus.GONE, "The recovery period has expired");
         Photo photo = previewPhoto(entry).orElseThrow(() -> error(HttpStatus.NOT_FOUND, "Preview unavailable"));
         return albums.mediaResponse(photo, MediaSize.THUMBNAIL, false, previewPath(entry), entry.expiresAt());
@@ -156,8 +167,9 @@ public class AlbumOrganizationController {
 
     @PostMapping("/trash/{id}/restore")
     public TrashView restore(@PathVariable UUID id) {
-        var entry = entry(id);
-        if (!entry.expiresAt().isAfter(Instant.now())) { purgeEntry(entry); throw error(HttpStatus.GONE, "The recovery period has expired"); }
+        var deleted = deleted(id);
+        var entry = deleted.entry();
+        if (!entry.expiresAt().isAfter(Instant.now())) { purgeEntry(deleted); throw error(HttpStatus.GONE, "The recovery period has expired"); }
         if (entry.photoId() == null) {
             revokeLinks(entry.albumId()); // never reactivate a link that survived a failed revocation
             if (!repository.setAlbumDeleted(entry.albumId(), true, false)) throw error(HttpStatus.CONFLICT, "The album is no longer recoverable. Permanent deletion may have started.");
@@ -169,15 +181,16 @@ public class AlbumOrganizationController {
                 throw error(HttpStatus.CONFLICT, "The photo is no longer deleted");
             if (entry.status() == PhotoStatus.PROCESSING) processing.uploaded(entry.albumId(), entry.photoId());
         }
-        repository.deleteTrash(currentUser.library(), id.toString());
-        return view(entry);
+        repository.deleteTrash(deleted.owner(), id.toString());
+        return view(deleted);
     }
 
     @DeleteMapping("/trash/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void purge(@PathVariable UUID id) { purgeEntry(entry(id)); }
+    public void purge(@PathVariable UUID id) { purgeEntry(deleted(id)); }
 
-    private void purgeEntry(TrashEntry entry) {
+    private void purgeEntry(Deleted deleted) {
+        var entry = deleted.entry();
         if (entry.photoId() == null) {
             var removed = repository.findDeletedById(entry.albumId());
             if (removed.isPresent()) {
@@ -192,7 +205,7 @@ public class AlbumOrganizationController {
                         if (key != null && roots.stream().noneMatch(key::startsWith)) storage.delete(key);
                 }
                 repository.delete(entry.albumId());
-                for (var child : entries()) if (child.albumId().equals(entry.albumId())) repository.deleteTrash(currentUser.library(), child.id().toString());
+                for (var child : entries(deleted.owner(), "")) if (child.entry().albumId().equals(entry.albumId())) repository.deleteTrash(deleted.owner(), child.entry().id().toString());
             }
         } else {
             var removed = repository.findPhotoIncludingDeleted(entry.albumId(), entry.photoId()).filter(p -> p.status() == PhotoStatus.TRASHED || p.status() == PhotoStatus.PURGING);
@@ -205,7 +218,7 @@ public class AlbumOrganizationController {
                 repository.deleteMetadata(entry.albumId(), "FAVORITE#" + entry.photoId());
             }
         }
-        repository.deleteTrash(currentUser.library(), entry.id().toString());
+        repository.deleteTrash(deleted.owner(), entry.id().toString());
     }
     private void purgePhotoMedia(UUID albumId, Photo photo) {
         for (String key : new String[]{photo.objectKey(), photo.thumbnailKey(), photo.displayKey()}) if (key != null && !key.isBlank()) storage.delete(key);
@@ -217,7 +230,7 @@ public class AlbumOrganizationController {
     public PhotoResponse transfer(@PathVariable UUID albumId, @PathVariable UUID photoId, @RequestBody TransferRequest request) throws IOException {
         Photo source = photo(albumId, photoId);
         if (request.destinationAlbumId() == null) throw error(HttpStatus.BAD_REQUEST, "Choose a destination album");
-        AccessInterceptor.requireOwner(repository, currentUser.library(), request.destinationAlbumId());
+        AccessInterceptor.requireAccess(repository, currentUser.get(), request.destinationAlbumId());
         album(request.destinationAlbumId());
         if (!Set.of("copy", "move").contains(Objects.requireNonNullElse(request.mode(), "")) || albumId.equals(request.destinationAlbumId()))
             throw error(HttpStatus.BAD_REQUEST, "Choose another album and a copy or move action");
@@ -269,5 +282,5 @@ public class AlbumOrganizationController {
     public record TransferRequest(UUID destinationAlbumId, String mode, Integer version) {}
     public record TrashEntry(UUID id, UUID albumId, UUID photoId, String albumName, String name, String kind, int count,
                              PhotoStatus status, Instant deletedAt, Instant expiresAt) {}
-    public record TrashView(UUID id, UUID albumId, UUID photoId, String albumName, String name, String kind, int count, Instant deletedAt, Instant expiresAt, String previewUrl) {}
+    public record TrashView(UUID id, UUID albumId, UUID photoId, String albumName, String name, String kind, int count, Instant deletedAt, Instant expiresAt, String previewUrl, String owner) {}
 }

@@ -58,7 +58,7 @@ export function BulkDialog({ mode, items, albums, Dialog, close, onChanged }) {
   return <Dialog title={verb + ' selected items'} close={close} busy={busy} wide>
     <p>{mode === 'trash' ? 'Items will stay in Recently Deleted for 30 days and can be restored.' : 'Originals, saved edits, versions and favorites are retained. Items already in the destination are skipped.'}</p>
     {mode !== 'trash' && <label className="field"><span>Destination album</span><select aria-label="Destination album" value={destination} onChange={e => setDestination(e.target.value)} disabled={busy || done > 0}>
-      <option value="">Choose an album</option>{albums.map(album => <option key={album.id} value={album.id}>{album.name}</option>)}
+      <option value="">Choose an album</option>{albums.map(album => <option key={album.id} value={album.id}>{album.name}{album.owner ? ' · ' + album.owner : ''}</option>)}
     </select></label>}
     <p role="status">{done} of {items.length} completed{busy ? ' · Working…' : stop.current ? ' · Stopped' : ''}</p>
     <ul className="operation-list">{items.map(item => <li key={keyOf(item)}><strong>{item.filename}</strong><span className={results[keyOf(item)]?.ok === false ? 'operation-error' : ''}>{results[keyOf(item)]?.message || 'Waiting'}</span></li>)}</ul>
@@ -120,7 +120,7 @@ export function TrashPage({ Dialog, Hero, ErrorNotice, onChanged, notify }) {
     <Hero title="Recently Deleted" description="Restore deleted photos and albums within 30 days."><Link to="/" className="button secondary">Back to albums</Link></Hero>
     <ErrorNotice message={error} retry={reload} />
     {loading ? <p role="status">Loading deleted items…</p> : !entries.length && !error ? <p className="empty">Nothing in Recently Deleted.</p>
-      : <ul className="trash-list">{entries.map(entry => <li key={entry.id}><TrashPreview entry={entry} /><div><strong>{entry.name}</strong><span>{entry.kind === 'album' ? entry.count + ' items · Album' : entry.albumName} · {Math.max(1, Math.ceil((Date.parse(entry.expiresAt) - Date.now()) / 86400000))} days left</span></div>
+      : <ul className="trash-list">{entries.map(entry => <li key={entry.id}><TrashPreview entry={entry} /><div><strong>{entry.name}</strong><span>{entry.kind === 'album' ? entry.count + ' items · Album' : entry.albumName} · {Math.max(1, Math.ceil((Date.parse(entry.expiresAt) - Date.now()) / 86400000))} days left{entry.owner ? ' · ' + entry.owner : ''}</span></div>
         <button className="button secondary" disabled={busy} onClick={() => act(entry)}><RotateCcw size={16} />Restore</button><button className="button danger" disabled={busy} onClick={() => setRemoving(entry)}>Delete permanently</button>
       </li>)}</ul>}
     {removing && <Dialog title="Delete permanently?" description={'“' + removing.name + '” and its saved versions will be removed permanently. This cannot be undone.'} close={() => { if (!busy) setRemoving(null) }} busy={busy}>

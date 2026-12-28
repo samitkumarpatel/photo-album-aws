@@ -9,16 +9,24 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Arrays;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * Reads the user from the claims API Gateway's JWT authorizer validated. They arrive in the Lambda event, not in a
  * header, so a caller cannot supply them. This holds only while the function is reachable solely through that gateway.
  */
 final class GatewayUser implements CurrentUser {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(GatewayUser.class);
     static final String ADMIN_GROUP = "admin";
+    private static final String UNKNOWN = "Unknown person";
     private final String defaultLibraryUserId;
+    private final Supplier<Map<String, String>> emails;
 
-    GatewayUser(String defaultLibraryUserId) { this.defaultLibraryUserId = defaultLibraryUserId; }
+    /** @param emails user ids and their email addresses, read only for admins */
+    GatewayUser(String defaultLibraryUserId, Supplier<Map<String, String>> emails) {
+        this.defaultLibraryUserId = defaultLibraryUserId;
+        this.emails = emails;
+    }
 
     @Override
     public User get() {
@@ -30,6 +38,18 @@ final class GatewayUser implements CurrentUser {
 
     @Override
     public String libraryOf(String userId) { return userId.equals(defaultLibraryUserId) ? DEFAULT_LIBRARY : userId; }
+
+    @Override
+    public String ownerLabel(String library) {
+        var user = get();
+        if (!user.admin() || user.library().equals(library)) return null;
+        try { return emails.get().getOrDefault(library.equals(DEFAULT_LIBRARY) ? defaultLibraryUserId : library, UNKNOWN); }
+        catch (RuntimeException e) {
+            // A name is not worth failing the album list for.
+            log.warn("Could not read account emails", e);
+            return UNKNOWN;
+        }
+    }
 
     private static Map<String, String> claims() {
         var request = RequestContextHolder.getRequestAttributes();

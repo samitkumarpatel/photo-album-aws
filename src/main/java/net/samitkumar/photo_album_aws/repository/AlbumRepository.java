@@ -8,6 +8,7 @@ import net.samitkumar.photo_album_aws.controller.AlbumController.ShareSummary;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -21,6 +22,9 @@ public interface AlbumRepository {
 
     /** All albums of one owner with their photos, newest album first. */
     List<Album> findAll(String owner);
+
+    /** Everyone who has an album, counting deleted but recoverable ones. */
+    Set<String> owners();
 
     /** The album's owner, also while the album is deleted but recoverable. Empty if it does not exist. */
     Optional<String> ownerOf(UUID albumId);

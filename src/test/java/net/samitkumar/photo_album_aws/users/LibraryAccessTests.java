@@ -4,6 +4,7 @@ import com.amazonaws.serverless.proxy.RequestReader;
 import com.amazonaws.serverless.proxy.model.HttpApiV2AuthorizerMap;
 import com.amazonaws.serverless.proxy.model.HttpApiV2JwtAuthorizer;
 import com.amazonaws.serverless.proxy.model.HttpApiV2ProxyRequestContext;
+import net.samitkumar.photo_album_aws.PhotoHistory;
 import net.samitkumar.photo_album_aws.controller.AlbumController.Album;
 import net.samitkumar.photo_album_aws.controller.AlbumController.Photo;
 import net.samitkumar.photo_album_aws.controller.AlbumController.PhotoStatus;
@@ -76,13 +77,13 @@ class LibraryAccessTests {
                     .andExpect(result -> assertEquals(401, result.getResponse().getStatus(), route.toString()));
     }
 
-    @Test void everyAlbumRouteHidesOtherPeoplesAlbumsEvenFromAdmins() throws Exception {
+    @Test void everyAlbumRouteHidesOtherPeoplesAlbumsFromNonAdmins() throws Exception {
         var album = album("alice");
         int checked = 0;
         for (var route : protectedRoutes()) {
             if (!route.pattern().contains("{albumId}")) continue;
             checked++;
-            mvc().perform(as(request(route.method(), url(route.pattern(), album.id())).contentType(route.contentType()), "bob", "[admin]"))
+            mvc().perform(as(request(route.method(), url(route.pattern(), album.id())).contentType(route.contentType()), "bob", "[editors]"))
                     .andExpect(result -> assertEquals(404, result.getResponse().getStatus(), route.toString()));
         }
         assertTrue(checked > 15, "Only " + checked + " album routes were checked");
@@ -106,15 +107,61 @@ class LibraryAccessTests {
 
     @Test void listsTrashAndPresetsAreSeparateAndTheFirstAdminKeepsTheOriginalLibrary() throws Exception {
         var original = album(CurrentUser.DEFAULT_LIBRARY); var carols = album("carol");
-        mvc().perform(as(get("/api/albums"), "first-admin", "[admin]")).andExpect(jsonPath("$[*].id").value(org.hamcrest.Matchers.hasItem(original.id().toString())))
-                .andExpect(jsonPath("$[*].id").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.hasItem(carols.id().toString()))));
-        mvc().perform(as(get("/api/albums"), "carol", null)).andExpect(jsonPath("$.length()").value(1));
+        mvc().perform(as(get("/api/albums"), "first-admin", "[admin]")).andExpect(jsonPath("$[*].id").value(org.hamcrest.Matchers.hasItem(original.id().toString())));
+        mvc().perform(as(get("/api/albums"), "carol", null)).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].id").value(carols.id().toString())).andExpect(jsonPath("$[0].owner").value(org.hamcrest.Matchers.nullValue()));
         mvc().perform(as(post("/api/albums"), "dave", null).contentType("application/json").content("{\"name\":\"Mine\"}")).andExpect(status().is2xxSuccessful());
         assertEquals(1, repository.findAll("dave").size());
         repository.putPreference("carol", "PRESET#x", "not json");
         mvc().perform(as(get("/api/editor-presets"), "dave", null)).andExpect(content().json("[]"));
         mvc().perform(as(delete("/api/trash/" + UUID.randomUUID()), "dave", null)).andExpect(status().isNotFound());
         repository.deletePreference("carol", "PRESET#x");
+    }
+
+    private static final String ADMIN = "[admin]";
+    private MockHttpServletRequestBuilder json(MockHttpServletRequestBuilder request, String body) { return request.contentType("application/json").content(body); }
+
+    @Test void adminsListOpenAndChangeEveryonesAlbumsAndSeeWhoseTheyAre() throws Exception {
+        when(users.emails()).thenReturn(Map.of("gina", "gina@example.com", "first-admin", "admin@example.com"));
+        var ginas = album("gina"); var original = album(CurrentUser.DEFAULT_LIBRARY);
+        String mine = "$[?(@.id=='" + original.id() + "')].owner", hers = "$[?(@.id=='" + ginas.id() + "')].owner";
+        mvc().perform(as(get("/api/albums"), "first-admin", ADMIN)).andExpect(jsonPath(hers).value("gina@example.com"))
+                .andExpect(jsonPath(mine).value(org.hamcrest.Matchers.contains(org.hamcrest.Matchers.nullValue())));
+        // A second admin has the same reach, also over the first admin's library.
+        mvc().perform(as(get("/api/albums"), "second-admin", ADMIN)).andExpect(jsonPath(hers).value("gina@example.com")).andExpect(jsonPath(mine).value("admin@example.com"));
+        mvc().perform(json(as(patch("/api/albums/" + ginas.id()), "first-admin", ADMIN), "{\"name\":\"Renamed\"}")).andExpect(status().isOk()).andExpect(jsonPath("$.owner").value("gina@example.com"));
+        assertEquals("gina", repository.ownerOf(ginas.id()).orElseThrow());
+        // No album route may answer "Album not found" to an admin.
+        for (var route : protectedRoutes()) {
+            if (!route.pattern().contains("{albumId}")) continue;
+            var album = album("gina");
+            mvc().perform(as(request(route.method(), url(route.pattern(), album.id())).contentType(route.contentType()), "first-admin", ADMIN)).andExpect(result -> {
+                var error = result.getResolvedException();
+                assertFalse(error != null && String.valueOf(error.getMessage()).contains("Album not found"), route.toString());
+                assertNotEquals(403, result.getResponse().getStatus(), route.toString());
+            });
+        }
+        mvc().perform(as(get("/api/albums/" + UUID.randomUUID()), "first-admin", ADMIN)).andExpect(status().isNotFound());
+        when(users.emails()).thenThrow(new IllegalStateException("Cognito is down"));
+        mvc().perform(as(get("/api/albums/" + ginas.id()), "first-admin", ADMIN)).andExpect(status().isOk()).andExpect(jsonPath("$.owner").value("Unknown person"));
+    }
+
+    @Test void whatAnAdminDeletesStaysWithItsOwner() throws Exception {
+        when(users.emails()).thenReturn(Map.of("hugo", "hugo@example.com"));
+        var album = album("hugo");
+        mvc().perform(as(post("/api/albums/" + album.id() + "/trash"), "first-admin", ADMIN)).andExpect(status().isOk()).andExpect(jsonPath("$.owner").value("hugo@example.com"));
+        String id = PhotoHistory.JSON.readTree(repository.listTrash("hugo", "").values().iterator().next()).get("id").asString();
+        assertTrue(repository.listTrash(CurrentUser.DEFAULT_LIBRARY, id).isEmpty());
+        mvc().perform(as(get("/api/trash"), "first-admin", ADMIN)).andExpect(jsonPath("$[?(@.id=='" + id + "')].owner").value("hugo@example.com"));
+        for (var attempt : List.of(post("/api/trash/" + id + "/restore"), delete("/api/trash/" + id), get("/api/trash/" + id + "/preview")))
+            mvc().perform(as(attempt, "ivy", null)).andExpect(status().isNotFound());
+        mvc().perform(as(get("/api/trash"), "ivy", null)).andExpect(content().json("[]"));
+        mvc().perform(as(post("/api/trash/" + id + "/restore"), "hugo", null)).andExpect(status().isOk());
+        assertTrue(repository.findById(album.id()).isPresent());
+        // The other way round: an admin permanently deletes what the owner put in the trash.
+        mvc().perform(as(post("/api/albums/" + album.id() + "/trash"), "hugo", null)).andExpect(status().isOk());
+        id = PhotoHistory.JSON.readTree(repository.listTrash("hugo", "").values().iterator().next()).get("id").asString();
+        mvc().perform(as(delete("/api/trash/" + id), "first-admin", ADMIN)).andExpect(status().isNoContent());
+        assertTrue(repository.ownerOf(album.id()).isEmpty()); assertTrue(repository.listTrash("hugo", "").isEmpty());
     }
 
     @Test void onlyAdminsManagePeople() throws Exception {

@@ -96,6 +96,16 @@ public class DynamoDbAlbumRepository implements AlbumRepository {
         return Optional.ofNullable(album).map(AlbumItem::getGsi1pk).filter(key -> key.startsWith(OWNER_PREFIX)).map(key -> key.substring(OWNER_PREFIX.length()));
     }
 
+    /** Scans the index, which holds only albums and share links, not photos. */
+    @Override
+    public java.util.Set<String> owners() {
+        var result = new java.util.TreeSet<String>();
+        albums.index(OWNER_INDEX).scan(r -> r.attributesToProject("gsi1pk")).forEach(page -> page.items().forEach(item -> {
+            if (item.getGsi1pk().startsWith(OWNER_PREFIX)) result.add(item.getGsi1pk().substring(OWNER_PREFIX.length()));
+        }));
+        return result;
+    }
+
     @Override
     public boolean hasAlbums(String owner) {
         var query = QueryEnhancedRequest.builder().queryConditional(QueryConditional.keyEqualTo(k -> k.partitionValue(OWNER_PREFIX + owner))).limit(1).build();

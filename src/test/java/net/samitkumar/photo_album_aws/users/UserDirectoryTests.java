@@ -87,6 +87,13 @@ class UserDirectoryTests {
         assertEquals(List.of(false, true), people.stream().map(UserDirectory.Person::admin).toList());
     }
 
+    @Test void emailsAreReadOnceAMinute() {
+        String id = users.add("a@example.com").id();
+        assertEquals(Map.of(id, "a@example.com"), users.emails());
+        pool.clear();
+        assertEquals(Map.of(id, "a@example.com"), users.emails());
+    }
+
     @Test void aDuplicateSendsNoEmailAndAnSesFailureLeavesNoAccount() {
         users.add("a@example.com"); identities.clear();
         assertEquals(409, status(() -> users.add("a@example.com")));

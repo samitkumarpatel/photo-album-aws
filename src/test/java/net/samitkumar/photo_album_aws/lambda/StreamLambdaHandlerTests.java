@@ -55,8 +55,10 @@ class StreamLambdaHandlerTests {
         assertEquals(201, created.get("statusCode").asInt(), created.toString());
         String path = "/api/albums/" + json.readTree(created.get("body").asString()).get("id").asString();
         assertEquals(200, invoke(gateway, alice, "GET", path, null).get("statusCode").asInt());
-        assertEquals(404, invoke(gateway, alice.replace("alice", "bob"), "GET", path, null).get("statusCode").asInt());
-        assertEquals("[]", invoke(gateway, alice.replace("alice", "bob"), "GET", "/api/albums", null).get("body").asString());
+        String bob = alice.replace("alice", "bob").replace("[admin]", "[editors]");
+        assertEquals(200, invoke(gateway, alice.replace("alice", "another-admin"), "GET", path, null).get("statusCode").asInt());
+        assertEquals(404, invoke(gateway, bob, "GET", path, null).get("statusCode").asInt());
+        assertEquals("[]", invoke(gateway, bob, "GET", "/api/albums", null).get("body").asString());
         assertEquals(401, invoke(gateway, "", "GET", path, null).get("statusCode").asInt());
         assertEquals(404, invoke(gateway, "", "GET", "/api/shared/unknown", null).get("statusCode").asInt());
         assertEquals(200, invoke(gateway, "", "GET", "/actuator/health", null).get("statusCode").asInt());

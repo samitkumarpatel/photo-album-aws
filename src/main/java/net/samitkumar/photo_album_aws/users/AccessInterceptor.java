@@ -13,8 +13,8 @@ import java.util.UUID;
 
 /**
  * Runs before every signed-in API route: requires a user, requires an admin under {@code /api/admin}, and lets a route
- * with an {@code {albumId}} through only for that album's owner. Album ids in a request body are checked by the
- * controller that reads them, with {@link #requireOwner}.
+ * with an {@code {albumId}} through only for that album's owner or an admin. Album ids in a request body are checked by the
+ * controller that reads them, with {@link #requireAccess}.
  */
 public final class AccessInterceptor implements HandlerInterceptor {
     private final CurrentUser currentUser;
@@ -35,14 +35,14 @@ public final class AccessInterceptor implements HandlerInterceptor {
             UUID id;
             try { id = UUID.fromString(albumId); }
             catch (IllegalArgumentException e) { throw albumNotFound(); }
-            requireOwner(repository, user.library(), id);
+            requireAccess(repository, user, id);
         }
         return true;
     }
 
-    /** Someone else's album looks exactly like one that does not exist. */
-    public static void requireOwner(AlbumRepository repository, String library, UUID albumId) {
-        if (!repository.ownerOf(albumId).filter(library::equals).isPresent()) throw albumNotFound();
+    /** To anyone but an admin, someone else's album looks exactly like one that does not exist. */
+    public static void requireAccess(AlbumRepository repository, CurrentUser.User user, UUID albumId) {
+        if (!repository.ownerOf(albumId).filter(user::mayAccess).isPresent()) throw albumNotFound();
     }
 
     private static ResponseStatusException albumNotFound() { return new ResponseStatusException(HttpStatus.NOT_FOUND, "Album not found"); }

@@ -37,6 +37,7 @@ public class InMemoryAlbumRepository implements AlbumRepository {
     }
 
     @Override public Optional<String> ownerOf(UUID albumId) { return Optional.ofNullable(owners.get(albumId)); }
+    @Override public Set<String> owners() { return new TreeSet<>(owners.values()); }
     @Override public boolean hasAlbums(String owner) { return owners.containsValue(owner); }
 
     @Override

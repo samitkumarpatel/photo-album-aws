@@ -28,6 +28,7 @@ public class UserDirectory {
     private final CognitoIdentityProviderClient cognito;
     private final SesV2Client ses;
     private final String poolId;
+    private volatile Emails emails = new Emails(Map.of(), Instant.EPOCH);
 
     UserDirectory(CognitoIdentityProviderClient cognito, SesV2Client ses, String poolId) {
         this.cognito = cognito;
@@ -50,6 +51,17 @@ public class UserDirectory {
                     statuses.getOrDefault(email.toLowerCase(Locale.ROOT), EmailStatus.EXPIRED), u.userCreateDate());
         }).sorted(Comparator.comparing(Person::email)).toList();
     }
+
+    /** Email address by user id, at most a minute old: the album list asks for every album. */
+    Map<String, String> emails() {
+        var current = emails;
+        if (current.readAt().isAfter(Instant.now().minusSeconds(60))) return current.byId();
+        var byId = new HashMap<String, String>();
+        cognito.listUsersPaginator(r -> r.userPoolId(poolId)).users().forEach(u -> byId.put(u.username(), email(u.attributes())));
+        emails = new Emails(byId, Instant.now());
+        return byId;
+    }
+    private record Emails(Map<String, String> byId, Instant readAt) {}
 
     /** Creates the account first: a duplicate then fails before anything is emailed. */
     public Person add(String email) {

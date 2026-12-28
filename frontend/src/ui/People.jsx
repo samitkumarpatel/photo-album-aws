@@ -34,7 +34,7 @@ export function PeoplePage({ Dialog, Hero, ErrorNotice, notify }) {
   }
   if (!account?.admin) return <main id="main" className="page"><Hero title="People" description="Only an admin can manage who signs in."><Link to="/" className="button secondary">Back to albums</Link></Hero></main>
   return <main id="main" className="page">
-    <Hero title="People" description="Everyone here can sign in and has their own private library."><button className="button primary" onClick={() => setAdding(true)}><UserPlus size={18} />Add person</button></Hero>
+    <Hero title="People" description="Everyone here can sign in and manages only their own albums. Admins see and manage all albums."><button className="button primary" onClick={() => setAdding(true)}><UserPlus size={18} />Add person</button></Hero>
     {!removing && <ErrorNotice message={error} retry={reload} />}
     {loading ? <p role="status">Loading people…</p> : <ul className="trash-list">{people.map(person => {
       const self = person.id === account.id
@@ -48,7 +48,7 @@ export function PeoplePage({ Dialog, Hero, ErrorNotice, notify }) {
     })}</ul>}
     {adding && <AddDialog Dialog={Dialog} close={() => setAdding(false)} onAdded={person => { setAdding(false); if (person.emailStatus === 'READY') notify(person.email + ' can sign in now'); else setInvited(person.email); reload() }} />}
     {invited && <InvitationDialog Dialog={Dialog} email={invited} close={() => setInvited(null)} notify={notify} />}
-    {removing && <Dialog title="Remove this person?" description={removing.email + ' will no longer be able to sign in. People who still have albums cannot be removed; turn off their access instead.'} close={() => { if (!busy) { setRemoving(null); setError('') } }} busy={busy}>
+    {removing && <Dialog title="Remove this person?" description={removing.email + ' will no longer be able to sign in. People who still have albums cannot be removed; delete their albums first or turn off their access instead.'} close={() => { if (!busy) { setRemoving(null); setError('') } }} busy={busy}>
       {error && <p className="operation-error" role="alert">{error}</p>}
       <div className="dialog-actions"><button className="button secondary" disabled={busy} onClick={() => { setRemoving(null); setError('') }}>Cancel</button><button className="button danger" disabled={busy} onClick={() => act(removing.id, { method: 'DELETE' }, () => { setRemoving(null); notify('Person removed') })}>Remove</button></div>
     </Dialog>}

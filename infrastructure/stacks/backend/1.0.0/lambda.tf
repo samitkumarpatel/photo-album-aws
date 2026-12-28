@@ -225,6 +225,7 @@ locals {
           lambda_invoke_arn    = aws_lambda_function.this[function_name].invoke_arn
           lambda_function_name = function_name
           path_rewrite         = lambda_path
+          public               = contains(function.public_paths, public_path)
         }
       },
       {
@@ -232,6 +233,7 @@ locals {
           lambda_invoke_arn    = aws_lambda_function.this[function_name].invoke_arn
           lambda_function_name = function_name
           proxy_path_rewrite   = "${lambda_path}/$${request.path.proxy}"
+          public               = contains(function.public_paths, public_path)
         }
       }
     )
@@ -247,6 +249,7 @@ module "api_gateway_http" {
   enable_access_logs = var.api_enable_access_logs
   log_retention_days = var.api_log_retention_days
   route_throttling   = var.api_route_throttling
+  jwt_authorizer     = var.api_jwt_authorizer
   domain_name        = var.api_domain_name
   certificate_arn    = local.create_api_certificate ? aws_acm_certificate_validation.api[0].certificate_arn : var.api_certificate_arn
 }

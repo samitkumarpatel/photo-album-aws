@@ -15,6 +15,7 @@
     "@vitejs/plugin-react": "latest",
     "fflate": "^0.8.3",
     "lucide-react": "latest",
+    "oidc-client-ts": "^3.5.0",
     "react": "latest",
     "react-dom": "latest",
     "react-router-dom": "latest",

@@ -39,3 +39,14 @@ output "ecr_repositories" {
   description = "Where the pipeline pushes each function's image."
   value       = module.photo_album.ecr_repositories
 }
+
+output "cognito" {
+  description = "Sign-in settings. Copy authority, client_id and login_url into the GitHub dev environment variables."
+  value = {
+    authority    = module.cognito.issuer
+    client_id    = module.cognito.client_id
+    login_url    = module.cognito.login_url
+    user_pool_id = module.cognito.user_pool_id
+    admin_sub    = module.cognito.admin_sub
+  }
+}

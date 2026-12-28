@@ -10,8 +10,19 @@ variable "integrations" {
     lambda_function_name = string
     path_rewrite         = optional(string)
     proxy_path_rewrite   = optional(string)
+    public               = optional(bool, false) # skips jwt_authorizer
   }))
   default = {}
+}
+
+variable "jwt_authorizer" {
+  description = "Requires a valid JWT on every route not marked public. Null leaves the whole API open."
+  type = object({
+    issuer   = string
+    audience = list(string)
+    scopes   = optional(list(string), []) # the token needs at least one of these
+  })
+  default = null
 }
 
 variable "cors_allow_origins" {

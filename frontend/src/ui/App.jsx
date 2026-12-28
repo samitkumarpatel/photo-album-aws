@@ -4,11 +4,13 @@ import CameraSpinner, { PageLoader } from './CameraSpinner.jsx'
 import ScrollHints from './ScrollHints.jsx'
 import {
   Sparkles, Box, ArrowDownToLine, ArrowDownWideNarrow, ArrowLeft, ArrowUpNarrowWide, Camera, Check, CheckCircle2, ChevronLeft, ChevronRight,
-  Clock3, Copy, Ellipsis, FolderOpen, FolderPlus, Heart, Image, ImageOff, ImagePlus, Images, Info, Play, Plus, Search, Share2, LayoutGrid,
-  Minimize2, Monitor, Moon, Pencil, RotateCcw, SlidersHorizontal, Star, Sun, Trash2, TriangleAlert, Upload, X, ZoomIn, ZoomOut,
+  Clock3, Copy, Ellipsis, FolderOpen, FolderPlus, Heart, Image, ImageOff, ImagePlus, Images, Info, LogOut, Play, Plus, Search, Share2, LayoutGrid,
+  Minimize2, Monitor, Moon, Pencil, RotateCcw, SlidersHorizontal, Star, Sun, Trash2, TriangleAlert, Upload, UserRound, X, ZoomIn, ZoomOut,
 } from 'lucide-react'
 import './editor/collage.css'
 import { api } from './api.js'
+import { signOut } from './auth.js'
+import { useAccount } from './AuthGate.jsx'
 import { aspectStyle, downloadOriginal, isBroken, isVideo, isViewable, mediaUrl, needsPolling, statusOf, withStaged } from './media.js'
 import { completeUpload, createUpload, discardUpload, intentExpired, multipartUpload, putFile } from './upload/uploads.js'
 import { sortMedia } from './albumOrdering.js'
@@ -166,6 +168,13 @@ function ThemeMenu() {
   const Icon = themes.find(([key]) => key === theme)[2]
   return <Menu label={'Theme: ' + theme} icon={<Icon size={20} />}
     items={themes.map(([key, label, ItemIcon]) => ({ key, label, icon: <ItemIcon size={18} />, checked: theme === key, onSelect: () => setTheme(key) }))} />
+}
+
+function AccountMenu() {
+  const account = useAccount()
+  if (!account) return null
+  return <span className="account-slot"><Menu label={'Account: ' + (account.email || 'signed in')} icon={<UserRound size={20} />}
+    items={[{ key: 'sign-out', label: 'Sign out' + (account.email ? ' ' + account.email : ''), icon: <LogOut size={18} />, onSelect: signOut }]} /></span>
 }
 
 /* ---------- app shell ---------- */
@@ -367,6 +376,7 @@ function TopBar({ onUpload }) {
             </div>
           : <button className="icon-button" aria-label="Search (press /)" title="Search  /" onClick={() => setOpen(true)}><Search size={20} /></button>}
         <span className="theme-slot"><ThemeMenu /></span>
+        <AccountMenu />
         <button className="button primary topbar-upload" onClick={onUpload}><Upload size={17} />Upload</button>
       </div>
     </div>

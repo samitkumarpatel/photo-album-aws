@@ -15,9 +15,12 @@ locals {
       memory       = 2048
       timeout      = 30
       http_router = {
-        "/api"      = "/api"
-        "/actuator" = "/actuator"
+        "/api"        = "/api"
+        "/api/shared" = "/api/shared"
+        "/actuator"   = "/actuator"
       }
+      # Share links work without an account; the API checks the share token itself.
+      public_paths = ["/api/shared", "/actuator"]
       environment = {
         PHOTO_ALBUM_DATA_MODE               = "dynamodb"
         PHOTO_ALBUM_TABLE                   = "photo-album-dev"
@@ -95,6 +98,11 @@ module "photo_album" {
   api_enable_access_logs = true
   api_domain_name        = "api.${local.domain}"
   api_route53_zone_id    = module.route53.zone_id
+  api_jwt_authorizer = var.require_sign_in ? {
+    issuer   = module.cognito.issuer
+    audience = [module.cognito.client_id]
+    scopes   = ["openid"] # access tokens carry scopes, ID tokens do not
+  } : null
   sqs = [
     {
       name      = "photo-album-dev-processing"
@@ -102,6 +110,18 @@ module "photo_album" {
       s3_prefix = "photo-album/originals/"
     },
   ]
+}
+
+module "cognito" {
+  source = "../../stacks/cognito/1.0.0"
+
+  name                = "photo-album-dev"
+  login_domain_prefix = "photo-album-dev-${data.aws_caller_identity.current.account_id}"
+  email_domain        = local.domain
+  route53_zone_id     = module.route53.zone_id
+  sender_name         = "Stillroom"
+  admin_email         = var.admin_email
+  site_urls           = ["https://${local.domain}", "https://www.${local.domain}", "http://localhost:5173"]
 }
 
 module "frontend" {

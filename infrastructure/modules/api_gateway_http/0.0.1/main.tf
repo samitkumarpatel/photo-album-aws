@@ -1,7 +1,8 @@
 locals {
-  lambda_names = toset([for integration in values(var.integrations) : integration.lambda_function_name])
-  has_domain   = var.domain_name != null
-  has_cors     = length(var.cors_allow_origins) > 0
+  lambda_names   = toset([for integration in values(var.integrations) : integration.lambda_function_name])
+  has_domain     = var.domain_name != null
+  has_cors       = length(var.cors_allow_origins) > 0
+  has_authorizer = var.jwt_authorizer != null
 }
 
 resource "aws_cloudwatch_log_group" "access_logs" {
@@ -42,12 +43,30 @@ resource "aws_apigatewayv2_integration" "this" {
   } : null
 }
 
+resource "aws_apigatewayv2_authorizer" "jwt" {
+  count = var.jwt_authorizer != null ? 1 : 0
+
+  api_id           = aws_apigatewayv2_api.this.id
+  name             = "${var.name}-jwt"
+  authorizer_type  = "JWT"
+  identity_sources = ["$request.header.Authorization"]
+
+  jwt_configuration {
+    issuer   = var.jwt_authorizer.issuer
+    audience = var.jwt_authorizer.audience
+  }
+}
+
 resource "aws_apigatewayv2_route" "this" {
   for_each = var.integrations
 
   api_id    = aws_apigatewayv2_api.this.id
   route_key = each.key
   target    = "integrations/${aws_apigatewayv2_integration.this[each.key].id}"
+
+  authorization_type   = local.has_authorizer && !each.value.public ? "JWT" : "NONE"
+  authorizer_id        = local.has_authorizer && !each.value.public ? aws_apigatewayv2_authorizer.jwt[0].id : null
+  authorization_scopes = local.has_authorizer && !each.value.public ? var.jwt_authorizer.scopes : null
 }
 
 resource "aws_apigatewayv2_stage" "this" {

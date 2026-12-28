@@ -5,7 +5,7 @@
  *   3. POST /api/albums/{albumId}/uploads/{photoId}/complete -> photo (PROCESSING or READY)
  * Backends without step 1 (404/405/501) get the older multipart POST /api/albums/{albumId}/photos instead.
  */
-import { HASH_HEADER, api, errorMessage, isApiUrl, multipartBody, sha256Hex } from '../api.js'
+import { HASH_HEADER, api, authHeaders, errorMessage, isApiUrl, multipartBody, sha256Hex } from '../api.js'
 
 const LEGACY_STATUSES = new Set([404, 405, 501])
 // Remembered for the session once the backend turns out not to support presigned uploads.
@@ -83,7 +83,7 @@ export function completeUpload(albumId, photoId, signal) {
 export async function multipartUpload(albumId, file, onProgress, signal) {
   const url = '/api/albums/' + albumId + '/photos'
   const { body, contentType } = multipartBody([['file', file]])
-  const headers = { 'Content-Type': contentType }
+  const headers = { 'Content-Type': contentType, ...await authHeaders(url) }
   if (isApiUrl(url)) {
     const hash = await sha256Hex(body)
     if (hash) headers[HASH_HEADER] = hash

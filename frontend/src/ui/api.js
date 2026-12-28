@@ -5,6 +5,8 @@
  * Vite `/api` proxy.
  */
 
+import { accessToken } from './auth.js'
+
 const API_BASE_URL = (import.meta.env?.VITE_API_BASE_URL || '').replace(/\/+$/, '')
 const EMPTY_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
 export const HASH_HEADER = 'x-amz-content-sha256'
@@ -53,8 +55,27 @@ export function multipartBody(entries) {
 
 export const apiUrl = url => API_BASE_URL && url.startsWith('/api/') ? `${API_BASE_URL}${url}` : url
 
+/** Our own signed-in routes. Never true for absolute URLs: signed media and upload URLs must not receive the token. */
+export const needsToken = url => /^\/api\//.test(url) && !url.startsWith('/api/shared/')
+
+/** Authorization header for one of our routes; empty for other URLs and when sign-in is off. */
+export async function authHeaders(url, rejectedToken) {
+  const token = needsToken(url) ? await accessToken(rejectedToken) : null
+  return token ? { Authorization: 'Bearer ' + token } : {}
+}
+
 export async function apiFetch(url, options = {}) {
-  return fetch(apiUrl(url), options)
+  const auth = await authHeaders(url)
+  if (!auth.Authorization) return fetch(apiUrl(url), options)
+  const send = extra => {
+    const headers = new Headers(options.headers)
+    headers.set('Authorization', extra.Authorization)
+    return fetch(apiUrl(url), { ...options, headers })
+  }
+  const response = await send(auth)
+  if (response.status !== 401) return response
+  // Rejected although it looked valid (revoked, or the clock jumped): renew once, then give up.
+  return send(await authHeaders(url, auth.Authorization.slice('Bearer '.length)))
 }
 
 export function errorMessage(status, body = {}, fallback = 'Something went wrong. Please try again.') {

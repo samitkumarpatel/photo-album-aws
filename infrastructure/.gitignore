@@ -3,3 +3,6 @@
 *.tfstate.*
 crash.log
 *.tfplan
+
+# Personal values such as admin_email
+*.auto.tfvars

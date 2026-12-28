@@ -17,3 +17,8 @@ output "custom_domain_hosted_zone_id" {
   description = "Regional hosted zone ID for an API custom domain."
   value       = local.has_domain ? aws_apigatewayv2_domain_name.this[0].domain_name_configuration[0].hosted_zone_id : null
 }
+
+output "route_authorization" {
+  description = "Authorization type of each route: JWT, or NONE for public routes."
+  value       = { for key, route in aws_apigatewayv2_route.this : key => route.authorization_type }
+}

@@ -1,12 +1,12 @@
 # Cognito sign-in and ownership plan
 
-Prepared 2026-12-28. **Phase 1 is written on `feature/cognito-auth`, not applied or deployed.** Phase 2 is not started. Expands §2.8 of [aws-architecture-plan.md](aws-architecture-plan.md).
+Prepared 2026-12-28. **Phases 1 and 2 are written on `feature/cognito-auth`; nothing is applied or deployed.** Expands §2.8 of [aws-architecture-plan.md](aws-architecture-plan.md).
 
 ## Why now
 
 The API has no authentication yet, and album responses include active share tokens.
 
-Phase 1 adds sign-in **without any Java change**. Phase 2 adds per-user ownership and the admin's user management.
+Phase 1 adds sign-in at the gateway. Phase 2 adds a private library per user and the admin's user management. Both ship together.
 
 ## Sign-in experience
 
@@ -22,7 +22,7 @@ There is no public sign-up. One admin exists from the start and adds people by e
 Browser (SPA) ── one-time code, PKCE ──▶ Cognito managed login
      │ ◀──────── access token (1 h), refresh token ──┘
      │
-     ├─ /api/*         Bearer token ─▶ API Gateway JWT authorizer ─▶ Lambda: ownership check (Phase 2)
+     ├─ /api/*         Bearer token ─▶ API Gateway JWT authorizer ─▶ Lambda: ownership check
      ├─ /api/shared/*  no token     ─▶ API Gateway (public route)  ─▶ Lambda: share token check, as today
      └─ media          signed CloudFront/S3 URLs, unchanged
 ```
@@ -82,19 +82,20 @@ CORS already allows the `Authorization` header, and API Gateway answers prefligh
 
 ### Rollout
 
-1. Put `admin_email = "…"` in `infrastructure/environments/dev/admin.auto.tfvars` (ignored by git). Run `terraform apply -var require_sign_in=false`. The admin clicks the AWS confirmation link within 24 hours.
+Infrastructure is applied **twice**: before the merge and after it. The API keeps working in between.
+
+1. **First apply, before merging.** Put `admin_email = "…"` in `infrastructure/environments/dev/admin.auto.tfvars` (ignored by git). Run `terraform apply -var require_sign_in=false`. The admin clicks the AWS confirmation link within 24 hours.
    - If SES already has the domain or the admin's address in `eu-north-1`, import it first.
    - Copy `terraform output cognito` into the GitHub `dev` environment variables.
-2. Merge, which deploys the frontend. It signs in and sends tokens; the API still ignores them.
+2. **Merge**, which deploys backend and frontend. The site asks for sign-in; the API still accepts everyone and uses the single existing library (`PHOTO_ALBUM_AUTH_MODE=local`). The People page answers 403 in this step.
 3. Confirm sign-in, upload, edit and download work.
-4. Run `terraform apply` without the override: `require_sign_in` defaults to true. The API is now closed.
+4. **Second apply:** `terraform apply` without the override. The gateway now requires a token and the API switches to `gateway` mode. For a few seconds, requests may fail while the two change.
 5. Revoke every existing share link and issue new ones, since the tokens were publicly readable. Media URLs already handed out expire within 6 hours.
+6. Add people.
 
-**Rollback:** `terraform apply -var require_sign_in=false`. This reopens the API.
+**Rollback:** `terraform apply -var require_sign_in=false`. This reopens the API, and everyone sees the admin's library. Other people's albums stay stored but hidden.
 
 **Done when** owner routes return 401 without a token, a new share link opens in a private window, and all existing features work signed in.
-
-**Until Phase 2 is live, invite nobody else:** every signed-in user would see the same library.
 
 ## Phase 2: per-user ownership
 
@@ -102,7 +103,7 @@ CORS already allows the `Authorization` header, and API Gateway answers prefligh
 
 - Read `sub` and `cognito:groups` from the claims API Gateway validated and passes in the Lambda event (`requestContext.authorizer.jwt.claims`), never from a header. A non-public request without claims is refused.
 - The Lambda must stay reachable only through API Gateway, since it trusts those claims.
-- `PHOTO_ALBUM_AUTH_MODE=cognito|local`. `local` uses the fixed owner `default`. Startup fails if `local` is combined with DynamoDB mode, unless a test/dev override is set.
+- `PHOTO_ALBUM_AUTH_MODE=gateway|local`. `local` uses the fixed owner `default`. When unset, Lambda uses `gateway`, so a missing setting closes the API instead of opening it.
 - `AlbumRepository`: pass the owner explicitly to `findAll`, `create`, and the trash and preference methods; add `ownerOf(albumId)`. The owner is already stored in the album's `gsi1pk`, so **there is no schema change**.
 - One interceptor on `/api/albums/{albumId}/**` checks ownership, so new album routes are covered by default. Some handlers (rename, delete) go straight to the repository, so checking only in `requireAlbum` would miss them.
 - Two routes take album ids in the body and need explicit checks: `transfer` (destination) and `from-selection` (every source).
@@ -113,26 +114,20 @@ CORS already allows the `Authorization` header, and API Gateway answers prefligh
 
 - "People" screen, shown only to admins: list users, add by email, resend confirmation, disable, enable, remove.
 - `/api/admin/users`, restricted to the `admin` group. It calls Cognito's `ListUsers`, `AdminCreateUser`, `AdminDisableUser`, `AdminEnableUser`, `AdminDeleteUser` and `AdminUserGlobalSignOut`.
-- **Adding a user does two things:** registers the address with SES (`CreateEmailIdentity`), which sends the AWS confirmation email, and creates the Cognito user without a password, with the email marked verified and Cognito's own invitation suppressed. If the second step fails, undo the first, but only if this request created it.
-- Each user shows **Waiting for confirmation** or **Ready**, read from SES (`GetEmailIdentity`). Nobody can receive a code until they are Ready.
+- **Adding a user does two things:** creates the Cognito user without a password, with the email marked verified and Cognito's own invitation suppressed, then registers the address with SES (`CreateEmailIdentity`), which sends the AWS confirmation email. This order means a duplicate never triggers an email. If SES fails, the new user is deleted.
+- Each user shows **Waiting for confirmation** **Link expired** or **Ready**, read from SES. Nobody can receive a code until they are Ready.
 - **Resend confirmation** deletes and re-creates the pending SES identity. Never do this to a confirmed one.
 - The app cannot email someone before they confirm, and the AWS email does not mention this app. After adding, show the admin a short message to copy: expect an email from Amazon Web Services, click its link, then sign in at the site address.
 - **Removing a user** also deletes their SES identity. Never delete the sending domain, the admin's identity, or an address the app did not register (tag the ones it creates).
-- Trim and lower-case the address and show it back for confirmation: a typo could give a stranger access.
+- The address is trimmed and lower-cased, and shown again after adding: a typo could give a stranger access.
 - Reject an email that is already in use. If it is already confirmed in SES, reuse it. An admin cannot disable or remove their own account.
 - Disabling blocks new sign-ins and renewals, but an access token already issued lasts up to 1 hour. Shorten its lifetime if that is too long.
-- Removing a user does not delete their albums; decide what happens to them before building this.
-- IAM: only the API Lambda gets these permissions, limited to this pool, plus SES create, read, tag and delete on identities, with an explicit deny on deleting the sending domain. API and worker share one role today, so split it first.
+- A user who still has albums, deleted ones included, **cannot be removed**, because nobody could reach those albums afterwards. Turn off their access instead.
+- IAM: the API Lambda has its own role with these permissions, limited to this pool, plus SES create, read, tag and delete on identities, with an explicit deny on deleting the sending domain and the first admin's address. The worker does not get them.
 
 ### Existing data
 
-Everything belongs to `default`. A one-off script with a dry run by default reassigns it to the admin's `sub`:
-
-- Albums, including deleted ones: rewrite `gsi1pk`, only where it is still `OWNER#default`.
-- `TRASH#default` and `PREFERENCES#default`: copy to the new key, verify, then delete.
-- Photos, shares and S3 objects: no change; they are keyed by album.
-
-Take a DynamoDB backup first. Deploy the backend, then run the script straight away: in between, the library looks empty but nothing is lost.
+**No migration.** The library from before accounts existed keeps the owner `default`, and `PHOTO_ALBUM_DEFAULT_LIBRARY_USER_ID` (the first admin's `sub`, set by Terraform) maps that admin to it. Everyone else's owner key is their own `sub`. If `admin_email` changes, the library follows the new admin.
 
 **Done when** two test users cannot list, read, change, copy from or move into each other's albums, trash or presets.
 
@@ -144,11 +139,10 @@ Open sign-up (with storage quotas), Google sign-in, passkeys, custom login domai
 
 - **Isolation:** user B gets 404 on every `/api/albums/{albumId}` route of user A. Enumerate routes from Spring's mappings so new ones are included automatically.
 - **Claims:** an owner route called without gateway claims is refused, even with an `Authorization` header.
-- **Admin:** a normal user gets 403 on every `/api/admin` route; duplicates and self-removal are rejected; a failed Cognito step leaves no stray SES identity; resend and remove never touch the sending domain.
+- **Admin:** a normal user gets 403 on every `/api/admin` route; duplicates and self-removal are rejected; a failed SES step leaves no account; resend and remove never touch the sending domain.
 - **Repository contract:** owner scoping, run against memory and LocalStack.
-- **Lambda:** authenticated, unauthenticated and shared requests through `StreamLambdaHandlerTests`. Do this first in Phase 2; it proves the claims are readable through the Lambda adapter.
+- **Lambda:** authenticated, unauthenticated and shared requests through `StreamLambdaHandlerTests`. This proves the claims are readable through the Lambda adapter.
 - **Frontend:** the token goes to `/api/` and never to an absolute URL; one renewal on 401.
-- Existing tests that construct controllers directly need an owner argument.
 
 LocalStack's free edition has no Cognito, so automated tests supply the gateway's claims in the event.
 
@@ -162,5 +156,5 @@ LocalStack's free edition has no Cognito, so automated tests supply the gateway'
 | Email outage locks everyone out | Keep AWS console access as the fallback; consider a second admin |
 | The gateway's own 401 may lack CORS headers, so the browser reports a network error instead of 401 | Check in step 4. Renewing early avoids most cases. If needed, call `/api` through CloudFront, which already routes it on the same origin |
 | `<img>` tags cannot send a token | No effect on AWS, where media URLs are signed. Cognito mode with in-memory storage is unsupported |
-| Frontend and backend deploy separately on push to `main` | Ship Phase 1 and Phase 2 as separate merges in the order above |
+| Frontend and backend deploy separately on push to `main` | The backend stays in `local` mode until the second apply, so either order works |
 | Extra DynamoDB read per album request for ownership | One small key lookup; acceptable |

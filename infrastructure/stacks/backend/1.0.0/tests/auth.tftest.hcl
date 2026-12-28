@@ -53,3 +53,19 @@ run "unknown_public_path_is_rejected" {
 
   expect_failures = [var.lambda]
 }
+
+run "extra_permissions_stay_with_their_function" {
+  command = plan
+
+  variables {
+    lambda = {
+      api    = { iam_statements = [{ actions = ["cognito-idp:ListUsers"], resources = ["arn:aws:cognito-idp:eu-north-1:123456789012:userpool/x"] }] }
+      worker = {}
+    }
+  }
+
+  assert {
+    condition     = keys(aws_iam_role.own) == ["api"] && keys(aws_iam_role_policy.own_shared) == ["api"]
+    error_message = "Only the function with iam_statements gets its own role, on top of the shared permissions."
+  }
+}

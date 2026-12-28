@@ -24,16 +24,20 @@ public class InMemoryAlbumRepository implements AlbumRepository {
     private final Map<UUID, Album> albums = new ConcurrentHashMap<>();
     private final Map<String, Share> shares = new ConcurrentHashMap<>();
     private final Map<UUID, Map<String, String>> metadata = new ConcurrentHashMap<>();
-    private final Map<String, String> trash = new ConcurrentHashMap<>();
-    private final Map<String, String> preferences = new ConcurrentHashMap<>();
+    private final Map<UUID, String> owners = new ConcurrentHashMap<>();
+    private final Map<String, Map<String, String>> trash = new ConcurrentHashMap<>();
+    private final Map<String, Map<String, String>> preferences = new ConcurrentHashMap<>();
     private final Set<UUID> deletedAlbums = ConcurrentHashMap.newKeySet();
     private final Set<UUID> purgingAlbums = ConcurrentHashMap.newKeySet();
 
     @Override
-    public List<Album> findAll() {
-        return albums.values().stream().filter(a -> !deletedAlbums.contains(a.id())).map(InMemoryAlbumRepository::visible)
+    public List<Album> findAll(String owner) {
+        return albums.values().stream().filter(a -> owner.equals(owners.get(a.id()))).filter(a -> !deletedAlbums.contains(a.id())).map(InMemoryAlbumRepository::visible)
                 .sorted(Comparator.comparing(Album::createdAt).reversed()).toList();
     }
+
+    @Override public Optional<String> ownerOf(UUID albumId) { return Optional.ofNullable(owners.get(albumId)); }
+    @Override public boolean hasAlbums(String owner) { return owners.containsValue(owner); }
 
     @Override
     public Optional<Album> findById(UUID albumId) { return deletedAlbums.contains(albumId) ? Optional.empty() : Optional.ofNullable(albums.get(albumId)).map(InMemoryAlbumRepository::visible); }
@@ -55,7 +59,8 @@ public class InMemoryAlbumRepository implements AlbumRepository {
     }
 
     @Override
-    public void create(Album album) {
+    public void create(String owner, Album album) {
+        owners.put(album.id(), owner);
         albums.put(album.id(), new Album(album.id(), album.name(), album.description(), album.createdAt(), List.of()));
     }
 
@@ -75,6 +80,7 @@ public class InMemoryAlbumRepository implements AlbumRepository {
         deletedAlbums.remove(albumId);
         purgingAlbums.remove(albumId);
         metadata.remove(albumId);
+        owners.remove(albumId);
         shares.values().removeIf(share -> share.albumId().equals(albumId));
         return Optional.ofNullable(albums.remove(albumId));
     }
@@ -192,19 +198,20 @@ public class InMemoryAlbumRepository implements AlbumRepository {
         if (items != null) items.keySet().removeIf(key -> key.startsWith(prefix));
     }
 
-    @Override public void putPreference(String key, String json) { preferences.put(key, json); }
-    @Override public Map<String, String> listPreferences(String prefix) {
-        var result = new TreeMap<String, String>();
-        preferences.forEach((key, value) -> { if (key.startsWith(prefix)) result.put(key, value); });
-        return result;
-    }
-    @Override public void deletePreference(String key) { preferences.remove(key); }
+    @Override public void putPreference(String owner, String key, String json) { put(preferences, owner, key, json); }
+    @Override public Map<String, String> listPreferences(String owner, String prefix) { return list(preferences, owner, prefix); }
+    @Override public void deletePreference(String owner, String key) { preferences.getOrDefault(owner, new HashMap<>()).remove(key); }
 
-    @Override public void putTrash(String key, String json) { trash.put(key, json); }
-    @Override public Map<String, String> listTrash(String prefix) {
+    @Override public void putTrash(String owner, String key, String json) { put(trash, owner, key, json); }
+    @Override public Map<String, String> listTrash(String owner, String prefix) { return list(trash, owner, prefix); }
+    @Override public void deleteTrash(String owner, String prefix) { trash.getOrDefault(owner, new HashMap<>()).keySet().removeIf(key -> key.startsWith(prefix)); }
+
+    private static void put(Map<String, Map<String, String>> store, String owner, String key, String json) {
+        store.computeIfAbsent(owner, ignored -> new ConcurrentHashMap<>()).put(key, json);
+    }
+    private static Map<String, String> list(Map<String, Map<String, String>> store, String owner, String prefix) {
         var result = new TreeMap<String, String>();
-        trash.forEach((key, value) -> { if (key.startsWith(prefix)) result.put(key, value); });
+        store.getOrDefault(owner, Map.of()).forEach((key, value) -> { if (key.startsWith(prefix)) result.put(key, value); });
         return result;
     }
-    @Override public void deleteTrash(String prefix) { trash.keySet().removeIf(key -> key.startsWith(prefix)); }
 }

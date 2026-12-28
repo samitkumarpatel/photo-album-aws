@@ -94,6 +94,10 @@ API Gateway access logs are enabled in dev and prod and retained for seven days.
 
 Set `admin_email` in `environments/dev/admin.auto.tfvars`, which git ignores. `require_sign_in` defaults to true; pass `-var require_sign_in=false` for the first apply, before the deployed frontend sends tokens. The rollout order is in [docs/cognito-auth-plan.md](../docs/cognito-auth-plan.md).
 
+The API function gets `iam_statements` for managing users in this pool and their SES addresses, in a role of its own. `require_sign_in` also sets the API's `PHOTO_ALBUM_AUTH_MODE`: `gateway` gives each user a private library, `local` keeps one shared library.
+
+Prod has no authorizer yet. On Lambda the API refuses requests without a validated user unless `PHOTO_ALBUM_AUTH_MODE=local` is set, so add the Cognito stack to prod before deploying this version there.
+
 Both stacks have tests that need no AWS access: `terraform init -backend=false && terraform test` in the stack directory.
 
 ## Frontend hosting

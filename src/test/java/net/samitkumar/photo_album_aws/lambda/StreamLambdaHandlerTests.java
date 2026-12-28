@@ -4,6 +4,9 @@ import com.amazonaws.services.lambda.runtime.ClientContext;
 import com.amazonaws.services.lambda.runtime.CognitoIdentity;
 import com.amazonaws.services.lambda.runtime.Context;
 import com.amazonaws.services.lambda.runtime.LambdaLogger;
+import com.amazonaws.services.lambda.runtime.RequestStreamHandler;
+import com.amazonaws.serverless.proxy.spring.SpringBootLambdaContainerHandler;
+import net.samitkumar.photo_album_aws.PhotoAlbumAwsApplication;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -39,13 +42,35 @@ class StreamLambdaHandlerTests {
         assertEquals(400, invoke("POST", "/api/albums", "{\"name\":\" \"}").get("statusCode").asInt());
     }
 
+    /** A second application context in gateway mode, fed the event API Gateway sends after validating a token. */
+    @Test
+    void readsTheUserFromTheGatewayAuthorizer() throws Exception {
+        System.setProperty("spring.application.auth.mode", "gateway");
+        RequestStreamHandler gateway;
+        try { gateway = SpringBootLambdaContainerHandler.getHttpApiV2ProxyHandler(PhotoAlbumAwsApplication.class)::proxyStream; }
+        finally { System.clearProperty("spring.application.auth.mode"); }
+        String alice = """
+                "authorizer": {"jwt": {"claims": {"sub": "alice", "scope": "openid email", "cognito:groups": "[admin]"}, "scopes": ["openid"]}},""";
+        var created = invoke(gateway, alice, "POST", "/api/albums", "{\"name\":\"Hers\"}");
+        assertEquals(201, created.get("statusCode").asInt(), created.toString());
+        String path = "/api/albums/" + json.readTree(created.get("body").asString()).get("id").asString();
+        assertEquals(200, invoke(gateway, alice, "GET", path, null).get("statusCode").asInt());
+        assertEquals(404, invoke(gateway, alice.replace("alice", "bob"), "GET", path, null).get("statusCode").asInt());
+        assertEquals("[]", invoke(gateway, alice.replace("alice", "bob"), "GET", "/api/albums", null).get("body").asString());
+        assertEquals(401, invoke(gateway, "", "GET", path, null).get("statusCode").asInt());
+        assertEquals(404, invoke(gateway, "", "GET", "/api/shared/unknown", null).get("statusCode").asInt());
+        assertEquals(200, invoke(gateway, "", "GET", "/actuator/health", null).get("statusCode").asInt());
+    }
+
     @Test
     void doesNotServeTheSpa() throws IOException {
         // Test configuration disables the SPA fallback for this API handler test.
         assertEquals(404, invoke("GET", "/albums", null).get("statusCode").asInt());
     }
 
-    private JsonNode invoke(String method, String path, String body) throws IOException {
+    private JsonNode invoke(String method, String path, String body) throws IOException { return invoke(handler, "", method, path, body); }
+
+    private static JsonNode invoke(RequestStreamHandler handler, String authorizer, String method, String path, String body) throws IOException {
         var event = """
                 {
                   "version": "2.0",
@@ -54,6 +79,7 @@ class StreamLambdaHandlerTests {
                   "rawQueryString": "",
                   "headers": {"accept": "application/json", "content-type": "application/json", "host": "abc.lambda-url.eu-north-1.on.aws"},
                   "requestContext": {
+                    %s
                     "accountId": "123456789012",
                     "apiId": "abc",
                     "domainName": "abc.lambda-url.eu-north-1.on.aws",
@@ -68,7 +94,7 @@ class StreamLambdaHandlerTests {
                   "body": %s,
                   "isBase64Encoded": false
                 }
-                """.formatted(path, method, path, body == null ? "null" : json.writeValueAsString(body));
+                """.formatted(path, authorizer, method, path, body == null ? "null" : json.writeValueAsString(body));
         var out = new ByteArrayOutputStream();
         handler.handleRequest(new ByteArrayInputStream(event.getBytes(StandardCharsets.UTF_8)), out, new TestContext());
         return json.readTree(out.toByteArray());

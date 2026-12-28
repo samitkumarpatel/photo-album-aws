@@ -1,5 +1,6 @@
 package net.samitkumar.photo_album_aws;
 
+import net.samitkumar.photo_album_aws.users.CurrentUser;
 import net.samitkumar.photo_album_aws.controller.EditorPresetController;
 import net.samitkumar.photo_album_aws.controller.EditorPresetController.*;
 import net.samitkumar.photo_album_aws.repository.InMemoryAlbumRepository;
@@ -15,7 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 class EditorPresetControllerTests {
     private final InMemoryAlbumRepository repository = new InMemoryAlbumRepository();
-    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new EditorPresetController(repository)).build();
+    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new EditorPresetController(repository, CurrentUser.local())).build();
 
     private Look look() {
         var adjustments = new HashMap<String, Double>();
@@ -31,7 +32,7 @@ class EditorPresetControllerTests {
                 .andExpect(status().isCreated()).andReturn();
         var saved = PhotoHistory.JSON.readValue(result.getResponse().getContentAsString(), Preset.class);
         assertEquals("Summer", saved.name()); assertEquals(look(), saved.look());
-        assertNotNull(saved.createdAt()); assertTrue(repository.findAll().isEmpty());
+        assertNotNull(saved.createdAt()); assertTrue(repository.findAll(CurrentUser.DEFAULT_LIBRARY).isEmpty());
         mvc.perform(get("/api/editor-presets")).andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(saved.id().toString()))
                 .andExpect(jsonPath("$[0].look.levels.gamma").value(1.2));
         mvc.perform(delete("/api/editor-presets/" + saved.id())).andExpect(status().isNoContent());
@@ -49,6 +50,6 @@ class EditorPresetControllerTests {
         }
         look.adjust().put("exposure", 101d);
         mvc.perform(post("/api/editor-presets").contentType("application/json").content(body("Broken", look))).andExpect(status().isBadRequest());
-        assertTrue(repository.listPreferences("PRESET#").isEmpty());
+        assertTrue(repository.listPreferences(CurrentUser.DEFAULT_LIBRARY, "PRESET#").isEmpty());
     }
 }

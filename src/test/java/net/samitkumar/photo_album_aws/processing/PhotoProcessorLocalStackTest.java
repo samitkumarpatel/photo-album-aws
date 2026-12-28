@@ -1,5 +1,6 @@
 package net.samitkumar.photo_album_aws.processing;
 
+import net.samitkumar.photo_album_aws.users.CurrentUser;
 import net.samitkumar.photo_album_aws.controller.AlbumController.Album;
 import net.samitkumar.photo_album_aws.controller.AlbumController.Photo;
 import net.samitkumar.photo_album_aws.controller.AlbumController.PhotoStatus;
@@ -42,7 +43,7 @@ class PhotoProcessorLocalStackTest {
         byte[] jpeg = TestMedia.withExif(TestMedia.jpeg(1200, 900), 8, "2023:12:24 18:00:00", null);
         String key = storage.putObject("originals/" + albumId + "/" + photoId + "/v1.jpg", "image/jpeg", jpeg.length, new ByteArrayInputStream(jpeg));
         assertTrue(key.startsWith("photo-album/originals/"));
-        repository.create(new Album(albumId, "LocalStack", "", Instant.now(), List.of()));
+        repository.create(CurrentUser.DEFAULT_LIBRARY, new Album(albumId, "LocalStack", "", Instant.now(), List.of()));
         repository.addPhoto(albumId, new Photo(photoId, "a.jpg", "image/jpeg", jpeg.length, key, Instant.now(), null,
                 PhotoStatus.PROCESSING, null, null, null, null, null));
 

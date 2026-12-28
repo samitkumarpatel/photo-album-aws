@@ -1,5 +1,6 @@
 package net.samitkumar.photo_album_aws;
-import net.samitkumar.photo_album_aws.controller.AlbumController;
+
+import net.samitkumar.photo_album_aws.users.CurrentUser;import net.samitkumar.photo_album_aws.controller.AlbumController;
 import net.samitkumar.photo_album_aws.repository.InMemoryAlbumRepository;
 import net.samitkumar.photo_album_aws.repository.AlbumRepository;
 
@@ -43,7 +44,7 @@ class AlbumControllerTests {
     private final LocalUploadController uploads = new LocalUploadController(repository, storage, uploadSigner);
 
     private AlbumController controller(MediaUrlSigner urlSigner) {
-        return new AlbumController(repository, storage, uploadSigner, urlSigner, (albumId, photoId) -> processed.add(photoId));
+        return new AlbumController(repository, storage, uploadSigner, urlSigner, (albumId, photoId) -> processed.add(photoId), CurrentUser.local());
     }
 
     @Test
@@ -496,7 +497,7 @@ class AlbumControllerTests {
 
     @Test
     void existingEmailSharesKeepWorkingAsLinksWhileEmailSharingIsDisabled() {
-        var enabled = new AlbumController(repository, storage, uploadSigner, new ApiMediaUrlSigner(), (albumId, photoId) -> {}, true);
+        var enabled = new AlbumController(repository, storage, uploadSigner, new ApiMediaUrlSigner(), (albumId, photoId) -> {}, CurrentUser.local(), true);
         var album = enabled.createAlbum(new AlbumController.CreateAlbum("Trip", null));
         var invite = enabled.createShare(album.id(), new AlbumController.CreateShare(1, AlbumController.DurationUnit.DAYS, "Gran", "gran@example.com"));
         assertEquals("gran@example.com", invite.recipient());

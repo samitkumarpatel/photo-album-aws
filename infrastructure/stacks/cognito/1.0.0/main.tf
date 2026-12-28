@@ -1,9 +1,13 @@
 # Sign-in with emailed one-time codes. Only admins create users; nobody has a password.
 data "aws_region" "current" {}
+data "aws_caller_identity" "current" {}
+data "aws_partition" "current" {}
 
 locals {
   issuer    = "https://${aws_cognito_user_pool.this.endpoint}"
   login_url = "https://${aws_cognito_user_pool_domain.this.domain}.auth.${data.aws_region.current.region}.amazoncognito.com"
+
+  identity_arn_prefix = "arn:${data.aws_partition.current.partition}:ses:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:identity"
 }
 
 resource "aws_cognito_user_pool" "this" {

@@ -78,6 +78,15 @@
 			<groupId>software.amazon.awssdk</groupId>
 			<artifactId>kms</artifactId>
 		</dependency>
+		<!-- User management: accounts in Cognito, recipient confirmation in SES -->
+		<dependency>
+			<groupId>software.amazon.awssdk</groupId>
+			<artifactId>cognitoidentityprovider</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>software.amazon.awssdk</groupId>
+			<artifactId>sesv2</artifactId>
+		</dependency>
 		<dependency>
 			<groupId>com.amazonaws.serverless</groupId>
 			<artifactId>aws-serverless-java-container-springboot4</artifactId>

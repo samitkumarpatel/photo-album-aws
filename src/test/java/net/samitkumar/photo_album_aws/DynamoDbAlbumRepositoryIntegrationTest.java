@@ -1,5 +1,6 @@
 package net.samitkumar.photo_album_aws;
-import net.samitkumar.photo_album_aws.controller.AlbumController;
+
+import net.samitkumar.photo_album_aws.users.CurrentUser;import net.samitkumar.photo_album_aws.controller.AlbumController;
 import net.samitkumar.photo_album_aws.repository.AlbumRepository;
 
 import net.samitkumar.photo_album_aws.dynamodb.DynamoDbAlbumRepository;
@@ -44,23 +45,23 @@ class DynamoDbAlbumRepositoryIntegrationTest extends AlbumRepositoryContract {
     @Test
     void dataSurvivesANewRepositoryInstanceLikeARestart() {
         var album = album("Persistent", Instant.now());
-        repository.create(album);
+        repository.create(CurrentUser.DEFAULT_LIBRARY, album);
         repository.addPhoto(album.id(), photo(Instant.now()));
         String preset = "PRESET#" + java.util.UUID.randomUUID();
-        repository.putPreference(preset, "saved color look");
+        repository.putPreference(CurrentUser.DEFAULT_LIBRARY, preset, "saved color look");
 
         var afterRestart = new DynamoDbAlbumRepository(client, enhanced, TestcontainersConfiguration.TABLE);
         var found = afterRestart.findById(album.id()).orElseThrow();
         assertEquals("Persistent", found.name());
         assertEquals(1, found.photos().size());
-        assertEquals("saved color look", afterRestart.listPreferences(preset).get(preset));
-        afterRestart.deletePreference(preset);
+        assertEquals("saved color look", afterRestart.listPreferences(CurrentUser.DEFAULT_LIBRARY, preset).get(preset));
+        afterRestart.deletePreference(CurrentUser.DEFAULT_LIBRARY, preset);
     }
 
     @Test
     void uploadingPhotosExpireThroughTtlUntilTheUploadCompletes() {
         var album = album("Pending", Instant.now());
-        repository.create(album);
+        repository.create(CurrentUser.DEFAULT_LIBRARY, album);
         var uploading = photo(Instant.parse("2030-01-01T00:00:00Z")).withStatus(AlbumController.PhotoStatus.UPLOADING);
         repository.addPhoto(album.id(), uploading);
         var key = Map.of("pk", AttributeValue.fromS("ALBUM#" + album.id()), "sk", AttributeValue.fromS("PHOTO#" + uploading.id()));

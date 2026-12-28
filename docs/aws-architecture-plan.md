@@ -113,8 +113,8 @@ Notes:
 
 ### 2.8 Sign-in: Amazon Cognito
 
-- A Cognito user pool handles sign-up, sign-in and password reset.
-- The API validates Cognito JWTs with Spring Security's resource server support.
+- A Cognito user pool signs people in with emailed one-time codes. An admin adds them; there is no public sign-up.
+- API Gateway validates Cognito JWTs; the API reads the validated claims. See [cognito-auth-plan.md](cognito-auth-plan.md).
 - Share links stay public and token-based, so viewers do not need accounts.
 
 ## 3. Target architecture
@@ -148,7 +148,7 @@ Notes:
 | SPA files | S3 private bucket | Deployed by CI |
 | Upload processing | S3 event to SQS to Lambda | Thumbnails, metadata, video poster |
 | Scheduled jobs | EventBridge Scheduler | Only where TTL or lifecycle rules cannot help |
-| Users | Cognito user pool | JWT validated in the API |
+| Users | Cognito user pool | JWT validated by API Gateway |
 | Infrastructure as code | Terraform, in `infrastructure/` | Versioned, self-contained stack and one folder per environment |
 | Cost control | AWS Budgets | Alert from day one |
 
@@ -183,7 +183,7 @@ Why this shape:
 
 - **An album and its photos share a partition.** "Album with photos" is one strongly consistent query, and deleting an album deletes one partition.
 - **`gsi1` lists an owner's albums.** It is sparse: only album items carry `gsi1pk`, so photos and shares never appear in it.
-- **Until sign-in exists, every album belongs to the owner `default`.** With Cognito the owner becomes the user's id; no other key changes, and existing albums can be re-owned by rewriting `gsi1pk`.
+- An album's owner is the user's Cognito id. The library from before sign-in keeps the owner `default`, which configuration maps to the first admin.
 - **Share links expire automatically.** DynamoDB TTL is enabled on `ttl`, which holds the expiry in epoch seconds. TTL deletion can lag by a day or two, so the API still checks `expiresAt`.
 
 Consistency rules:

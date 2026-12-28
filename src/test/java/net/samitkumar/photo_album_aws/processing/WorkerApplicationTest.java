@@ -1,5 +1,6 @@
 package net.samitkumar.photo_album_aws.processing;
 
+import net.samitkumar.photo_album_aws.users.CurrentUser;
 import net.samitkumar.photo_album_aws.controller.AlbumController;
 import net.samitkumar.photo_album_aws.controller.AlbumController.Album;
 import net.samitkumar.photo_album_aws.controller.AlbumController.Photo;
@@ -33,7 +34,7 @@ class WorkerApplicationTest {
         UUID albumId = UUID.randomUUID(), photoId = UUID.randomUUID();
         byte[] png = TestMedia.png(30, 20, false);
         String key = storage.putObject("originals/" + albumId + "/" + photoId + "/v1.png", "image/png", png.length, new ByteArrayInputStream(png));
-        repository.create(new Album(albumId, "Worker", "", Instant.now(), List.of()));
+        repository.create(CurrentUser.DEFAULT_LIBRARY, new Album(albumId, "Worker", "", Instant.now(), List.of()));
         repository.addPhoto(albumId, new Photo(photoId, "a.png", "image/png", png.length, key, Instant.now(), null,
                 PhotoStatus.PROCESSING, null, null, null, null, null));
 

@@ -1,5 +1,6 @@
 package net.samitkumar.photo_album_aws;
 
+import net.samitkumar.photo_album_aws.users.CurrentUser;
 import net.samitkumar.photo_album_aws.controller.AlbumController;
 import net.samitkumar.photo_album_aws.controller.AlbumController.*;
 import net.samitkumar.photo_album_aws.controller.AlbumOrganizationController;
@@ -27,9 +28,9 @@ class AlbumOrganizationTests {
     private final InMemoryMediaStorage storage = new InMemoryMediaStorage();
     private final List<UUID> processed = new ArrayList<>();
     private final AlbumController albums = new AlbumController(repository, storage,
-            new LocalUploadUrlSigner(new MediaProperties(Duration.ofHours(6), Duration.ofMinutes(15))), new ApiMediaUrlSigner(), (a, p) -> processed.add(p));
+            new LocalUploadUrlSigner(new MediaProperties(Duration.ofHours(6), Duration.ofMinutes(15))), new ApiMediaUrlSigner(), (a, p) -> processed.add(p), CurrentUser.local());
     private final AlbumOrganizationController organization = organization(storage);
-    private AlbumOrganizationController organization(MediaStorage media) { return new AlbumOrganizationController(repository, media, albums, (a, p) -> processed.add(p)); }
+    private AlbumOrganizationController organization(MediaStorage media) { return new AlbumOrganizationController(repository, media, albums, (a, p) -> processed.add(p), CurrentUser.local()); }
     private AlbumResponse album(String name) { return albums.createAlbum(new AlbumController.CreateAlbum(name, null)); }
     private PhotoResponse upload(UUID albumId, String name) throws IOException {
         var p = albums.uploadPhoto(albumId, new MockMultipartFile("file", name, name.endsWith(".mp4") ? "video/mp4" : "image/jpeg", new byte[]{1, 2, 3}));
@@ -69,7 +70,7 @@ class AlbumOrganizationTests {
         assertArrayEquals(new byte[]{1, 2, 3}, bytes.toByteArray());
         var expired = new TrashEntry(deleted.id(), a.id(), p.id(), a.name(), p.filename(), "photo", 1,
                 PhotoStatus.READY, Instant.now().minus(Duration.ofDays(31)), Instant.now().minusSeconds(1));
-        repository.putTrash(deleted.id().toString(), PhotoHistory.JSON.writeValueAsString(expired));
+        repository.putTrash(CurrentUser.DEFAULT_LIBRARY, deleted.id().toString(), PhotoHistory.JSON.writeValueAsString(expired));
         status(HttpStatus.GONE, () -> organization.preview(deleted.id()));
         var video = upload(a.id(), "clip.mp4");
         assertNull(organization.trashPhoto(a.id(), video.id()).previewUrl());
@@ -159,12 +160,12 @@ class AlbumOrganizationTests {
 
     @Test void expiredPhotosCannotBeRestoredAndArePurgedWithoutDiscardingRetryRecordsEarly() throws IOException {
         var a = album("Trip"); var p = upload(a.id(), "a.jpg"); var deleted = organization.trashPhoto(a.id(), p.id());
-        var e = PhotoHistory.JSON.readValue(repository.listTrash(deleted.id().toString()).get(deleted.id().toString()), TrashEntry.class);
-        repository.putTrash(e.id().toString(), PhotoHistory.JSON.writeValueAsString(new TrashEntry(e.id(), e.albumId(), e.photoId(), e.albumName(), e.name(), e.kind(), e.count(), e.status(), e.deletedAt(), Instant.now().minusSeconds(1))));
+        var e = PhotoHistory.JSON.readValue(repository.listTrash(CurrentUser.DEFAULT_LIBRARY, deleted.id().toString()).get(deleted.id().toString()), TrashEntry.class);
+        repository.putTrash(CurrentUser.DEFAULT_LIBRARY, e.id().toString(), PhotoHistory.JSON.writeValueAsString(new TrashEntry(e.id(), e.albumId(), e.photoId(), e.albumName(), e.name(), e.kind(), e.count(), e.status(), e.deletedAt(), Instant.now().minusSeconds(1))));
         status(HttpStatus.GONE, () -> organization.restore(e.id()));
         assertTrue(repository.findPhotoIncludingDeleted(a.id(), p.id()).isEmpty());
         assertTrue(storage.size(AlbumController.originalKey(a.id(), p.id(), 1, "jpg")).isEmpty());
-        assertTrue(repository.listTrash("").isEmpty());
+        assertTrue(repository.listTrash(CurrentUser.DEFAULT_LIBRARY, "").isEmpty());
     }
 
     @Test void failedPurgeCanBeRetriedButCannotRaceWithRestore() throws IOException {
@@ -172,7 +173,7 @@ class AlbumOrganizationTests {
         var flaky = new InMemoryMediaStorage() { @Override public void delete(String key) { throw new IllegalStateException("storage unavailable"); } };
         assertThrows(IllegalStateException.class, () -> organization(flaky).purge(deleted.id()));
         assertEquals(PhotoStatus.PURGING, raw(a.id(), p.id()).status());
-        assertEquals(1, repository.listTrash("").size());
+        assertEquals(1, repository.listTrash(CurrentUser.DEFAULT_LIBRARY, "").size());
         status(HttpStatus.CONFLICT, () -> organization.restore(deleted.id()));
         organization.purge(deleted.id()); assertTrue(organization.trash().isEmpty());
     }
@@ -272,7 +273,7 @@ class AlbumOrganizationTests {
             @Override public void delete(String key) { storage.delete(key); }
         };
         var editor = new AlbumController(repository, failing,
-                new LocalUploadUrlSigner(new MediaProperties(Duration.ofHours(6), Duration.ofMinutes(15))), new ApiMediaUrlSigner(), (x, y) -> {});
+                new LocalUploadUrlSigner(new MediaProperties(Duration.ofHours(6), Duration.ofMinutes(15))), new ApiMediaUrlSigner(), (x, y) -> {}, CurrentUser.local());
         assertThrows(IllegalStateException.class, () -> editor.completeReplacementUpload(a.id(), p.id(), upload, 2, request));
         assertEquals(PhotoStatus.TRASHED, raw(a.id(), p.id()).status());
         assertEquals(1, PhotoHistory.version(raw(a.id(), p.id())));

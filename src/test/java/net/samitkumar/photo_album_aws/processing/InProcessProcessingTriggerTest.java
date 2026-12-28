@@ -1,5 +1,6 @@
 package net.samitkumar.photo_album_aws.processing;
 
+import net.samitkumar.photo_album_aws.users.CurrentUser;
 import net.samitkumar.photo_album_aws.controller.AlbumController.Album;
 import net.samitkumar.photo_album_aws.controller.AlbumController.Photo;
 import net.samitkumar.photo_album_aws.controller.AlbumController.PhotoStatus;
@@ -21,7 +22,7 @@ class InProcessProcessingTriggerTest {
 
     @Test
     void processesInTheBackgroundAndMarksFailuresFailed() throws Exception {
-        repository.create(new Album(albumId, "Local", "", Instant.now(), List.of()));
+        repository.create(CurrentUser.DEFAULT_LIBRARY, new Album(albumId, "Local", "", Instant.now(), List.of()));
         Photo good = photo(TestMedia.png(20, 20, false));
         Photo lost = photo(TestMedia.png(20, 20, false));
         storage.delete(lost.objectKey());

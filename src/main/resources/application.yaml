@@ -26,6 +26,14 @@ spring:
     sharing:
       # Recipient emails on share links. Off until email delivery and recipient verification exist; link sharing is unaffected.
       email-enabled: ${PHOTO_ALBUM_SHARING_EMAIL_ENABLED:false}
+    auth:
+      # local: no sign-in, everyone shares one library. gateway: the user API Gateway's JWT authorizer validated.
+      # Unset means gateway on Lambda and local everywhere else.
+      mode: ${PHOTO_ALBUM_AUTH_MODE:}
+      # Cognito id of the user who owns the library created before accounts existed.
+      default-library-user-id: ${PHOTO_ALBUM_DEFAULT_LIBRARY_USER_ID:}
+      # Enables user management under /api/admin/users.
+      user-pool-id: ${PHOTO_ALBUM_USER_POOL_ID:}
     lambda:
       # The native Lambda image serves HTTP for the API and SQS event payloads for the worker.
       role: ${PHOTO_ALBUM_LAMBDA_ROLE:api}

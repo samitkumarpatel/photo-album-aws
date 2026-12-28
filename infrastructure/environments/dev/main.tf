@@ -31,7 +31,13 @@ locals {
         PHOTO_ALBUM_CDN_DOMAIN              = local.media_cdn_domain
         PHOTO_ALBUM_CDN_KEY_PAIR_ID         = aws_cloudfront_public_key.media.id
         PHOTO_ALBUM_CDN_SIGNING_KMS_KEY_ARN = aws_kms_key.media_signing.arn
+        # Until the gateway requires sign-in there are no users to tell apart, so the API keeps its single library.
+        PHOTO_ALBUM_AUTH_MODE    = var.require_sign_in ? "gateway" : "local"
+        PHOTO_ALBUM_USER_POOL_ID = module.cognito.user_pool_id
+        # The first admin keeps the library from before accounts existed.
+        PHOTO_ALBUM_DEFAULT_LIBRARY_USER_ID = module.cognito.admin_sub
       }
+      iam_statements = module.cognito.user_management_statements
     }
     "photo-album-dev-worker" = {
       architecture = "x86_64"

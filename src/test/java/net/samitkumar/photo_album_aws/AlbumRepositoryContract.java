@@ -1,5 +1,6 @@
 package net.samitkumar.photo_album_aws;
-import net.samitkumar.photo_album_aws.controller.AlbumController;
+
+import net.samitkumar.photo_album_aws.users.CurrentUser;import net.samitkumar.photo_album_aws.controller.AlbumController;
 import net.samitkumar.photo_album_aws.repository.AlbumRepository;
 
 import net.samitkumar.photo_album_aws.controller.AlbumController.Album;
@@ -22,23 +23,42 @@ abstract class AlbumRepositoryContract {
     protected abstract AlbumRepository repository();
 
     @Test void ownerPreferencesAreIndependentOfAlbumsAndDeleteOnlyTheExactKey() {
-        var album = album("Preset source", Instant.now()); repository().create(album);
+        var album = album("Preset source", Instant.now()); repository().create(CurrentUser.DEFAULT_LIBRARY, album);
         String prefix = "PRESET#" + UUID.randomUUID();
-        repository().putPreference(prefix, "first look"); repository().putPreference(prefix + "-other", "other look");
-        repository().putPreference(prefix, "updated look");
+        repository().putPreference(CurrentUser.DEFAULT_LIBRARY, prefix, "first look"); repository().putPreference(CurrentUser.DEFAULT_LIBRARY, prefix + "-other", "other look");
+        repository().putPreference(CurrentUser.DEFAULT_LIBRARY, prefix, "updated look");
         repository().delete(album.id());
-        assertEquals(2, repository().listPreferences(prefix).size());
-        assertEquals("updated look", repository().listPreferences(prefix).get(prefix));
-        assertTrue(repository().findAll().stream().noneMatch(a -> a.id().equals(album.id())));
-        assertFalse(repository().listTrash("").containsKey(prefix));
-        repository().deletePreference(prefix);
-        assertEquals(java.util.Map.of(prefix + "-other", "other look"), repository().listPreferences(prefix));
-        repository().deletePreference(prefix + "-other");
+        assertEquals(2, repository().listPreferences(CurrentUser.DEFAULT_LIBRARY, prefix).size());
+        assertEquals("updated look", repository().listPreferences(CurrentUser.DEFAULT_LIBRARY, prefix).get(prefix));
+        assertTrue(repository().findAll(CurrentUser.DEFAULT_LIBRARY).stream().noneMatch(a -> a.id().equals(album.id())));
+        assertFalse(repository().listTrash(CurrentUser.DEFAULT_LIBRARY, "").containsKey(prefix));
+        repository().deletePreference(CurrentUser.DEFAULT_LIBRARY, prefix);
+        assertEquals(java.util.Map.of(prefix + "-other", "other look"), repository().listPreferences(CurrentUser.DEFAULT_LIBRARY, prefix));
+        repository().deletePreference(CurrentUser.DEFAULT_LIBRARY, prefix + "-other");
+    }
+
+    @Test void ownersSeeOnlyTheirOwnAlbumsTrashAndPreferences() {
+        String a = "owner-" + UUID.randomUUID(), b = "owner-" + UUID.randomUUID();
+        var album = album("Private", Instant.now());
+        assertFalse(repository().hasAlbums(a)); assertTrue(repository().ownerOf(album.id()).isEmpty());
+        repository().create(a, album);
+        repository().putTrash(a, "t", "a"); repository().putPreference(a, "p", "a"); repository().putPreference(b, "p", "b");
+        assertEquals(List.of(album.id()), repository().findAll(a).stream().map(Album::id).toList());
+        assertTrue(repository().findAll(b).isEmpty()); assertFalse(repository().hasAlbums(b));
+        assertTrue(repository().listTrash(b, "").isEmpty());
+        repository().deleteTrash(b, ""); repository().deletePreference(b, "p");
+        assertEquals("a", repository().listTrash(a, "").get("t")); assertEquals("a", repository().listPreferences(a, "").get("p"));
+        repository().setAlbumDeleted(album.id(), false, true);
+        assertEquals(a, repository().ownerOf(album.id()).orElseThrow()); assertTrue(repository().hasAlbums(a));
+        repository().setAlbumDeleted(album.id(), true, false); repository().update(album.id(), "Renamed", null);
+        assertEquals(a, repository().ownerOf(album.id()).orElseThrow());
+        repository().delete(album.id()); assertTrue(repository().ownerOf(album.id()).isEmpty());
+        repository().deleteTrash(a, ""); repository().deletePreference(a, "p");
     }
 
     @Test void deletedAlbumsAndPhotosRetainTheirRowsButAreHiddenFromNormalReads() {
         var album = album("Recovery", Instant.now()); var photo = photo(Instant.now());
-        repository().create(album); assertTrue(repository().addPhoto(album.id(), photo));
+        repository().create(CurrentUser.DEFAULT_LIBRARY, album); assertTrue(repository().addPhoto(album.id(), photo));
         repository().putMetadata(album.id(), "FAVORITE#" + photo.id(), "true");
         assertTrue(repository().updatePhotoStatus(album.id(), photo.id(), PhotoStatus.READY, PhotoStatus.TRASHED).isPresent());
         assertTrue(repository().findById(album.id()).orElseThrow().photos().isEmpty());
@@ -46,7 +66,7 @@ abstract class AlbumRepositoryContract {
         assertTrue(repository().findPhotoIncludingDeleted(album.id(), photo.id()).isPresent());
         assertTrue(repository().setAlbumDeleted(album.id(), false, true));
         assertTrue(repository().findById(album.id()).isEmpty());
-        assertTrue(repository().findAll().stream().noneMatch(a -> a.id().equals(album.id())));
+        assertTrue(repository().findAll(CurrentUser.DEFAULT_LIBRARY).stream().noneMatch(a -> a.id().equals(album.id())));
         assertTrue(repository().findDeletedById(album.id()).isPresent());
         assertFalse(repository().addPhoto(album.id(), photo(Instant.now())));
         assertTrue(repository().setAlbumDeleted(album.id(), true, false));
@@ -57,18 +77,18 @@ abstract class AlbumRepositoryContract {
     }
 
     @Test void purgeLocksBlockRestoreAndTrashRecordsSurviveAlbumRemoval() {
-        var album = album("Recovery", Instant.now()); repository().create(album);
-        String key = UUID.randomUUID().toString(); repository().putTrash(key, "recovery record");
+        var album = album("Recovery", Instant.now()); repository().create(CurrentUser.DEFAULT_LIBRARY, album);
+        String key = UUID.randomUUID().toString(); repository().putTrash(CurrentUser.DEFAULT_LIBRARY, key, "recovery record");
         assertTrue(repository().setAlbumDeleted(album.id(), false, true));
         assertTrue(repository().setAlbumDeleted(album.id(), true, true));
         assertFalse(repository().setAlbumDeleted(album.id(), true, false));
         repository().delete(album.id());
-        assertEquals("recovery record", repository().listTrash(key).get(key));
-        repository().deleteTrash(key); assertFalse(repository().listTrash("").containsKey(key));
+        assertEquals("recovery record", repository().listTrash(CurrentUser.DEFAULT_LIBRARY, key).get(key));
+        repository().deleteTrash(CurrentUser.DEFAULT_LIBRARY, key); assertFalse(repository().listTrash(CurrentUser.DEFAULT_LIBRARY, "").containsKey(key));
     }
 
     @Test void conditionalRemovalAndDuplicateInsertionProtectOriginals() {
-        var album = album("Transfers", Instant.now()); var photo = photo(Instant.now()); repository().create(album);
+        var album = album("Transfers", Instant.now()); var photo = photo(Instant.now()); repository().create(CurrentUser.DEFAULT_LIBRARY, album);
         assertTrue(repository().addPhoto(album.id(), photo)); assertFalse(repository().addPhoto(album.id(), photo));
         assertTrue(repository().deletePhotoIfCurrent(album.id(), photo.id(), "stale-original").isEmpty());
         assertEquals(photo, repository().deletePhotoIfCurrent(album.id(), photo.id(), photo.objectKey()).orElseThrow());
@@ -78,7 +98,7 @@ abstract class AlbumRepositoryContract {
     @Test void moveCommitRequiresLiveDestinationAndPurgeBlocksLateWorkers() {
         var source = album("Source", Instant.now()); var target = album("Target", Instant.now());
         var photo = photo(Instant.now()); var copy = photo(Instant.now());
-        repository().create(source); repository().create(target);
+        repository().create(CurrentUser.DEFAULT_LIBRARY, source); repository().create(CurrentUser.DEFAULT_LIBRARY, target);
         repository().addPhoto(source.id(), photo); repository().addPhoto(target.id(), copy);
         repository().setAlbumDeleted(target.id(), false, true);
         assertFalse(repository().commitPhotoMove(source.id(), photo.id(), photo.objectKey(), target.id(), copy.id()));
@@ -97,8 +117,8 @@ abstract class AlbumRepositoryContract {
     void createdAlbumsCanBeFoundAndAreListedNewestFirst() {
         var older = album("Older", NOW.minusSeconds(60));
         var newer = album("Newer", NOW);
-        repository().create(older);
-        repository().create(newer);
+        repository().create(CurrentUser.DEFAULT_LIBRARY, older);
+        repository().create(CurrentUser.DEFAULT_LIBRARY, newer);
 
         var found = repository().findById(older.id()).orElseThrow();
         assertEquals("Older", found.name());
@@ -106,14 +126,14 @@ abstract class AlbumRepositoryContract {
         assertEquals(older.createdAt(), found.createdAt());
         assertTrue(found.photos().isEmpty());
 
-        List<UUID> ids = repository().findAll().stream().map(Album::id).filter(id -> id.equals(older.id()) || id.equals(newer.id())).toList();
+        List<UUID> ids = repository().findAll(CurrentUser.DEFAULT_LIBRARY).stream().map(Album::id).filter(id -> id.equals(older.id()) || id.equals(newer.id())).toList();
         assertEquals(List.of(newer.id(), older.id()), ids);
     }
 
     @Test
     void updateChangesOnlyGivenFieldsAndKeepsPhotos() {
         var album = album("Trip", NOW);
-        repository().create(album);
+        repository().create(CurrentUser.DEFAULT_LIBRARY, album);
         repository().addPhoto(album.id(), photo(NOW));
 
         var renamed = repository().update(album.id(), "Lisbon", null).orElseThrow();
@@ -127,7 +147,7 @@ abstract class AlbumRepositoryContract {
     @Test
     void photosAreReturnedInUploadOrder() {
         var album = album("Trip", NOW);
-        repository().create(album);
+        repository().create(CurrentUser.DEFAULT_LIBRARY, album);
         var second = photo(NOW.plusSeconds(10));
         var first = photo(NOW);
         repository().addPhoto(album.id(), second);
@@ -144,7 +164,7 @@ abstract class AlbumRepositoryContract {
     @Test
     void replacingAPhotoOverwritesItOnlyIfItExists() {
         var album = album("Trip", NOW);
-        repository().create(album);
+        repository().create(CurrentUser.DEFAULT_LIBRARY, album);
         var original = photo(NOW);
         repository().addPhoto(album.id(), original);
 
@@ -157,7 +177,7 @@ abstract class AlbumRepositoryContract {
     @Test
     void conditionalReplaceOnlyAppliesToTheExpectedOriginal() {
         var album = album("Versions", NOW);
-        repository().create(album);
+        repository().create(CurrentUser.DEFAULT_LIBRARY, album);
         var v1 = photo(NOW);
         repository().addPhoto(album.id(), v1);
         var v2 = new Photo(v1.id(), "a.jpg", "image/jpeg", 5, v1.objectKey() + "-v2", v1.uploadedAt(), NOW.plusSeconds(5));
@@ -177,7 +197,7 @@ abstract class AlbumRepositoryContract {
     @Test
     void deletingAPhotoReturnsIt() {
         var album = album("Trip", NOW);
-        repository().create(album);
+        repository().create(CurrentUser.DEFAULT_LIBRARY, album);
         var photo = photo(NOW);
         repository().addPhoto(album.id(), photo);
 
@@ -189,7 +209,7 @@ abstract class AlbumRepositoryContract {
     @Test
     void deletingAnAlbumRemovesItsPhotosAndReturnsThem() {
         var album = album("Big", NOW);
-        repository().create(album);
+        repository().create(CurrentUser.DEFAULT_LIBRARY, album);
         // More photos than one DynamoDB batch (25) holds.
         for (int i = 0; i < 30; i++) repository().addPhoto(album.id(), photo(NOW.plusSeconds(i)));
 
@@ -197,14 +217,14 @@ abstract class AlbumRepositoryContract {
 
         assertEquals(30, deleted.photos().size());
         assertTrue(repository().findById(album.id()).isEmpty());
-        assertTrue(repository().findAll().stream().noneMatch(a -> a.id().equals(album.id())));
+        assertTrue(repository().findAll(CurrentUser.DEFAULT_LIBRARY).stream().noneMatch(a -> a.id().equals(album.id())));
         assertTrue(repository().delete(album.id()).isEmpty());
     }
 
     @Test
     void photoStatusMetadataAndDerivativesRoundTrip() {
         var album = album("Processed", NOW);
-        repository().create(album);
+        repository().create(CurrentUser.DEFAULT_LIBRARY, album);
         var uploading = photo(NOW).withStatus(AlbumController.PhotoStatus.UPLOADING);
         assertTrue(repository().addPhoto(album.id(), uploading));
         assertEquals(AlbumController.PhotoStatus.UPLOADING, repository().findById(album.id()).orElseThrow().photos().getFirst().status());
@@ -220,7 +240,7 @@ abstract class AlbumRepositoryContract {
     @Test
     void statusUpdatesOnlyApplyFromTheExpectedStatus() {
         var album = album("Uploads", NOW);
-        repository().create(album);
+        repository().create(CurrentUser.DEFAULT_LIBRARY, album);
         var uploading = photo(NOW).withStatus(PhotoStatus.UPLOADING);
         repository().addPhoto(album.id(), uploading);
 
@@ -236,7 +256,7 @@ abstract class AlbumRepositoryContract {
     @Test
     void photosWithoutAnExplicitStatusCountAsReady() {
         var album = album("Legacy", NOW);
-        repository().create(album);
+        repository().create(CurrentUser.DEFAULT_LIBRARY, album);
         var legacy = photo(NOW);
         repository().addPhoto(album.id(), legacy);
 

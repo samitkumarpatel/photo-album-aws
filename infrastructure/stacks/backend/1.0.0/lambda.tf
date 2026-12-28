@@ -81,7 +81,12 @@ resource "terraform_data" "bootstrap_image" {
   }
 }
 
-# ---- Permissions: one role for all functions, limited to the stack's own resources ----
+# ---- Permissions: one shared role limited to the stack's own resources. A function with iam_statements gets its own
+# role with those statements on top, so the others do not receive them. ----
+locals {
+  lambda_with_own_role = { for name, f in var.lambda : name => f if length(f.iam_statements) > 0 }
+}
+
 resource "aws_iam_role" "lambda" {
   name = "${var.name}-lambda"
   assume_role_policy = jsonencode({
@@ -163,6 +168,42 @@ resource "aws_iam_role_policy" "lambda" {
   policy = data.aws_iam_policy_document.lambda.json
 }
 
+resource "aws_iam_role" "own" {
+  for_each = local.lambda_with_own_role
+
+  name               = each.key
+  assume_role_policy = aws_iam_role.lambda.assume_role_policy
+}
+
+data "aws_iam_policy_document" "own" {
+  for_each = local.lambda_with_own_role
+
+  dynamic "statement" {
+    for_each = each.value.iam_statements
+    content {
+      effect    = statement.value.effect
+      actions   = statement.value.actions
+      resources = statement.value.resources
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "own_shared" {
+  for_each = local.lambda_with_own_role
+
+  name   = "shared"
+  role   = aws_iam_role.own[each.key].id
+  policy = data.aws_iam_policy_document.lambda.json
+}
+
+resource "aws_iam_role_policy" "own" {
+  for_each = local.lambda_with_own_role
+
+  name   = "own"
+  role   = aws_iam_role.own[each.key].id
+  policy = data.aws_iam_policy_document.own[each.key].json
+}
+
 # ---- Functions ----
 resource "aws_cloudwatch_log_group" "this" {
   for_each = var.lambda
@@ -175,7 +216,7 @@ resource "aws_lambda_function" "this" {
   for_each = var.lambda
 
   function_name = each.key
-  role          = aws_iam_role.lambda.arn
+  role          = contains(keys(local.lambda_with_own_role), each.key) ? aws_iam_role.own[each.key].arn : aws_iam_role.lambda.arn
   package_type  = "Image"
   image_uri     = "${aws_ecr_repository.this[each.key].repository_url}:${local.lambda_seed_images[each.key].source_image_tag}"
   architectures = [each.value.architecture]
@@ -203,7 +244,7 @@ resource "aws_lambda_function" "this" {
     ignore_changes = [image_uri]
   }
 
-  depends_on = [aws_iam_role_policy.lambda, aws_ecr_repository_policy.this, terraform_data.bootstrap_image]
+  depends_on = [aws_iam_role_policy.lambda, aws_iam_role_policy.own_shared, aws_iam_role_policy.own, aws_ecr_repository_policy.this, terraform_data.bootstrap_image]
 }
 
 # ---- Triggers ----

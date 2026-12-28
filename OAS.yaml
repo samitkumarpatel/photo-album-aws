@@ -8,7 +8,12 @@ info:
 servers:
   - url: /
     description: Same origin as the Spring Boot application
+# API Gateway checks the token. Local development needs none.
+security:
+  - cognito: []
 tags:
+  - name: People
+    description: Who may sign in. Admins only; everyone else gets 403.
   - name: Albums
   - name: Media
   - name: Sharing
@@ -570,10 +575,86 @@ paths:
         '500':
           $ref: '#/components/responses/ServerError'
 
+  /api/admin/users:
+    get:
+      tags: [People]
+      operationId: listPeople
+      summary: List people who may sign in
+      responses:
+        '200':
+          description: People ordered by email.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Person'
+    post:
+      tags: [People]
+      operationId: addPerson
+      summary: Add a person and email them a confirmation link
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        '201':
+          description: Person added.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Person'
+        '400': { description: Not a valid email address. }
+        '409': { description: Already added. }
+  /api/admin/users/{userId}:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    delete:
+      tags: [People]
+      operationId: removePerson
+      summary: Remove a person without albums
+      responses:
+        '204': { description: Removed. }
+        '409': { description: The person still has albums or is the caller. }
+  /api/admin/users/{userId}/confirmation:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    post:
+      tags: [People]
+      operationId: resendConfirmation
+      summary: Send a new confirmation link
+      responses:
+        '204': { description: Sent. }
+        '409': { description: Already confirmed or registered outside the app. }
+  /api/admin/users/{userId}/enabled:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    put:
+      tags: [People]
+      operationId: setPersonEnabled
+      summary: Turn a person's access on or off
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+      responses:
+        '204': { description: Changed. }
+        '409': { description: The caller cannot turn off their own access. }
   /api/shared/{token}:
     parameters:
       - $ref: '#/components/parameters/ShareToken'
     get:
+      security: []
       tags: [Shared albums]
       operationId: getSharedAlbum
       summary: Get an album using a share token
@@ -607,6 +688,7 @@ paths:
       - $ref: '#/components/parameters/ShareToken'
       - $ref: '#/components/parameters/PhotoId'
     get:
+      security: []
       tags: [Shared albums]
       operationId: getSharedAlbumMedia
       summary: Load shared album media using a share token
@@ -651,7 +733,18 @@ paths:
           $ref: '#/components/responses/ServerError'
 
 components:
+  securitySchemes:
+    cognito:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Cognito access token.
   parameters:
+    UserId:
+      name: userId
+      in: path
+      required: true
+      schema: { type: string }
     AlbumId:
       name: albumId
       in: path
@@ -702,6 +795,19 @@ components:
         minLength: 40
         maxLength: 50
   schemas:
+    Person:
+      type: object
+      required: [id, email, admin, enabled, emailStatus]
+      properties:
+        id: { type: string }
+        email: { type: string, format: email }
+        admin: { type: boolean }
+        enabled: { type: boolean }
+        emailStatus:
+          type: string
+          enum: [READY, WAITING, EXPIRED]
+          description: Only READY addresses can receive sign-in codes.
+        createdAt: { type: string, format: date-time }
     CreateAlbumRequest:
       type: object
       required: [name]

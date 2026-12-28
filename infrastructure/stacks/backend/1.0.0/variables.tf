@@ -82,7 +82,12 @@ variable "lambda" {
     force_delete     = optional(bool, true)       # ECR repository deletion behavior; set false for prod
     http_router      = optional(map(string), {})  # public path => path handled by the Lambda
     public_paths     = optional(list(string), []) # http_router paths that need no token when api_jwt_authorizer is set
-    sqs_trigger      = optional(string)           # name of a queue in var.sqs that invokes the function
+    iam_statements = optional(list(object({       # extra permissions for this function only
+      effect    = optional(string, "Allow")
+      actions   = list(string)
+      resources = list(string)
+    })), [])
+    sqs_trigger = optional(string) # name of a queue in var.sqs that invokes the function
   }))
   default = {}
 

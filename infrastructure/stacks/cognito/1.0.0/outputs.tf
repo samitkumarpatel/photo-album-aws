@@ -27,3 +27,32 @@ output "admin_sub" {
   description = "User ID of the first admin."
   value       = aws_cognito_user.admin.sub
 }
+
+output "user_management_statements" {
+  description = "IAM statements for the API that adds and removes users. It can never delete the sending domain or the first admin's address."
+  value = [
+    {
+      effect = "Allow"
+      actions = [
+        "cognito-idp:ListUsers", "cognito-idp:ListUsersInGroup", "cognito-idp:AdminGetUser", "cognito-idp:AdminCreateUser",
+        "cognito-idp:AdminDeleteUser", "cognito-idp:AdminEnableUser", "cognito-idp:AdminDisableUser", "cognito-idp:AdminUserGlobalSignOut",
+      ]
+      resources = [aws_cognito_user_pool.this.arn]
+    },
+    {
+      effect    = "Allow"
+      actions   = ["ses:CreateEmailIdentity", "ses:GetEmailIdentity", "ses:DeleteEmailIdentity", "ses:TagResource"]
+      resources = ["${local.identity_arn_prefix}/*"]
+    },
+    {
+      effect    = "Allow"
+      actions   = ["ses:ListEmailIdentities"] # has no resource-level permissions
+      resources = ["*"]
+    },
+    {
+      effect    = "Deny"
+      actions   = ["ses:DeleteEmailIdentity", "ses:TagResource"]
+      resources = [aws_ses_domain_identity.sender.arn, aws_ses_email_identity.admin.arn]
+    },
+  ]
+}

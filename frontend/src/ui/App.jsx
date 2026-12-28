@@ -5,7 +5,7 @@ import ScrollHints from './ScrollHints.jsx'
 import {
   Sparkles, Box, ArrowDownToLine, ArrowDownWideNarrow, ArrowLeft, ArrowUpNarrowWide, Camera, Check, CheckCircle2, ChevronLeft, ChevronRight,
   Clock3, Copy, Ellipsis, FolderOpen, FolderPlus, Heart, Image, ImageOff, ImagePlus, Images, Info, LogOut, Play, Plus, Search, Share2, LayoutGrid,
-  Minimize2, Monitor, Moon, Pencil, RotateCcw, SlidersHorizontal, Star, Sun, Trash2, TriangleAlert, Upload, UserRound, X, ZoomIn, ZoomOut,
+  Minimize2, Monitor, Moon, Pencil, RotateCcw, SlidersHorizontal, Star, Sun, Trash2, TriangleAlert, Upload, UserRound, UsersRound, X, ZoomIn, ZoomOut,
 } from 'lucide-react'
 import './editor/collage.css'
 import { api } from './api.js'
@@ -14,6 +14,7 @@ import { useAccount } from './AuthGate.jsx'
 import { aspectStyle, downloadOriginal, isBroken, isVideo, isViewable, mediaUrl, needsPolling, statusOf, withStaged } from './media.js'
 import { completeUpload, createUpload, discardUpload, intentExpired, multipartUpload, putFile } from './upload/uploads.js'
 import { sortMedia } from './albumOrdering.js'
+import { PeoplePage } from './People.jsx'
 import { BulkDialog, DownloadDialog, OrderDialog, TrashPage } from './Organization.jsx'
 
 /* ---------- helpers ---------- */
@@ -172,9 +173,10 @@ function ThemeMenu() {
 
 function AccountMenu() {
   const account = useAccount()
+  const navigate = useNavigate()
   if (!account) return null
   return <span className="account-slot"><Menu label={'Account: ' + (account.email || 'signed in')} icon={<UserRound size={20} />}
-    items={[{ key: 'sign-out', label: 'Sign out' + (account.email ? ' ' + account.email : ''), icon: <LogOut size={18} />, onSelect: signOut }]} /></span>
+    items={[...(account.admin ? [{ key: 'people', label: 'People', icon: <UsersRound size={18} />, onSelect: () => navigate('/people') }] : []), { key: 'sign-out', label: 'Sign out' + (account.email ? ' ' + account.email : ''), icon: <LogOut size={18} />, onSelect: signOut }]} /></span>
 }
 
 /* ---------- app shell ---------- */
@@ -313,6 +315,7 @@ function App() {
       <Route path="/sharing" element={<SharingPage />} />
       <Route path="/photos" element={<PhotoLibrary />} />
       <Route path="/trash" element={<TrashPage Dialog={Dialog} Hero={Hero} ErrorNotice={ErrorNotice} onChanged={refresh} notify={notify} />} />
+      <Route path="/people" element={<PeoplePage Dialog={Dialog} Hero={Hero} ErrorNotice={ErrorNotice} notify={notify} />} />
       <Route path="/albums/:albumId" element={<AlbumPage />} />
       <Route path="*" element={<NotFound />} />
     </Routes>

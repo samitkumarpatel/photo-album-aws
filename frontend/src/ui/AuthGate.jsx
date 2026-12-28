@@ -5,7 +5,7 @@ import { PageLoader } from './CameraSpinner.jsx'
 import { CALLBACK_PATH, authEnabled, completeSignIn, currentUser, onSignedOut, signIn } from './auth.js'
 
 const Account = createContext(null)
-/** `{ email }` of the signed-in user, or null when sign-in is off or the page is public. */
+/** `{ id, email, admin }` of the signed-in user, or null when sign-in is off or the page is public. */
 export const useAccount = () => useContext(Account)
 
 /** Shows the app only to signed-in users. Share links stay public. */
@@ -24,7 +24,7 @@ function RequireSignIn({ children }) {
     let active = true
     const stop = onSignedOut(() => { if (active) setState({ status: 'out', message: 'Your session has ended. Sign in again to continue.' }) })
     currentUser()
-      .then(user => { if (active) setState(previous => user ? { status: 'in', account: { email: user.profile?.email } } : previous.status === 'out' ? previous : { status: 'out' }) })
+      .then(user => { if (active) setState(previous => user ? { status: 'in', account: { id: user.profile?.sub, email: user.profile?.email, admin: !!user.profile?.['cognito:groups']?.includes('admin') } } : previous.status === 'out' ? previous : { status: 'out' }) })
       .catch(e => { if (active) setState({ status: 'error', message: e.message }) })
     return () => { active = false; stop() }
   }, [attempt])

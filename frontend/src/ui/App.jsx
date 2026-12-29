@@ -11,7 +11,7 @@ import './editor/collage.css'
 import { api } from './api.js'
 import { signOut } from './auth.js'
 import { useAccount } from './AuthGate.jsx'
-import { aspectStyle, downloadOriginal, isBroken, isVideo, isViewable, mediaUrl, needsPolling, statusOf, withStaged } from './media.js'
+import { aspectStyle, downloadOriginal, isBroken, isVideo, isViewable, mediaUrl, needsPolling, statusOf, withMediaType, withStaged } from './media.js'
 import { completeUpload, createUpload, discardUpload, intentExpired, multipartUpload, putFile } from './upload/uploads.js'
 import { sortMedia } from './albumOrdering.js'
 import { MAX_SELECTED, selectRange } from './selection.js'
@@ -36,6 +36,10 @@ const sizeLabel = size => size < 1024 ? size + ' B' : size < 1048576 ? (size / 1
 const units = [['HOURS', 'Hours'], ['DAYS', 'Days'], ['WEEKS', 'Weeks'], ['MONTHS', 'Months'], ['YEARS', 'Years']]
 const MAX_BYTES = 100 * 1048576
 const UPLOAD_CONCURRENCY = 3
+// Some file pickers hide HEIC under image/*. iPhones and iPads are left alone: naming HEIC there turns off their
+// automatic conversion to JPEG.
+const APPLE_TOUCH = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+const UPLOAD_ACCEPT = 'image/*,video/*' + (APPLE_TOUCH ? '' : ',.heic,.heif')
 const activeShares = album => (album?.shares || []).filter(link => new Date(link.expiresAt).getTime() > Date.now())
 const pendingKey = items => items.filter(needsPolling).map(item => item.id).join(',')
 
@@ -658,6 +662,8 @@ function ThumbnailMedia({ item, src, quiet }) {
   }, [video])
   const aspect = aspectStyle(item)
   if (!src) return <span className="thumbnail-placeholder" style={aspect} />
+  // A local HEIC preview or original may not open here; the server's thumbnail is still on its way.
+  if (failed && quiet) return <span className="thumbnail-placeholder" style={aspect} />
   if (failed) return <span className="thumbnail-failed"><ImageOff size={24} /><span>Preview unavailable</span></span>
   const spinner = !loaded && !quiet && <CameraSpinner size={30} delay decorative className="tile-spinner" />
   if (video) return <>
@@ -1035,6 +1041,12 @@ function DeleteAlbumDialog({ album, count, close, onDelete }) {
 const ACTIVE_UPLOAD = new Set(['queued', 'preparing', 'uploading', 'finishing'])
 const tileClass = { pending: 'pending', queued: 'pending', preparing: 'uploading', uploading: 'uploading', finishing: 'uploading', done: 'done', error: 'error', canceled: 'canceled' }
 
+// Most browsers can't show a HEIC file before the server has converted it.
+function UploadPreview({ src }) {
+  const [failed, setFailed] = useState(false)
+  return failed ? <span className="upload-no-preview" aria-hidden="true"><Image size={26} /></span> : <img src={src} alt="" onError={() => setFailed(true)} />
+}
+
 /*
  * Uploads run UPLOAD_CONCURRENCY at a time: presigned PUT straight to storage with per-file progress, or the older
  * multipart endpoint when the backend has no presigned flow. Each new photo is "staged" in the app so its tile shows
@@ -1080,7 +1092,7 @@ function UploadDialog({ albums, albumId, initialFiles, close, onCreate, onUpload
     if (busy) return
     const rejected = []
     const keys = new Set(entries.current.map(entry => entry.key))
-    const fresh = Array.from(files).filter(file => {
+    const fresh = Array.from(files, withMediaType).filter(file => {
       if (!/^image\//.test(file.type) && !/^video\//.test(file.type)) { rejected.push(file.name + ' is not a photo or video.'); return false }
       if (!file.size || file.size > MAX_BYTES) { rejected.push(file.name + ' is larger than 100 MB.'); return false }
       const key = file.name + file.size + file.lastModified
@@ -1214,7 +1226,7 @@ function UploadDialog({ albums, albumId, initialFiles, close, onCreate, onUpload
         <strong>{queue.length ? 'Add more' : 'Choose photos & videos'}</strong>
         {!queue.length && <span>Tap to browse or drop files here · up to 100 MB each</span>}
       </button>
-      <input ref={input} className="visually-hidden" tabIndex={-1} type="file" accept="image/*,video/*" multiple onChange={e => { addFiles(e.target.files); e.target.value = '' }} aria-label="Choose photos and videos" />
+      <input ref={input} className="visually-hidden" tabIndex={-1} type="file" accept={UPLOAD_ACCEPT} multiple onChange={e => { addFiles(e.target.files); e.target.value = '' }} aria-label="Choose photos and videos" />
       <ErrorNotice message={validation} />
       {!!queue.length && <>
         <div className="upload-progress">
@@ -1233,7 +1245,7 @@ function UploadDialog({ albums, albumId, initialFiles, close, onCreate, onUpload
             return <li key={entry.id} className={'upload-item ' + tileClass[entry.status]} title={entry.error || name}>
               {entry.file.type.startsWith('video/')
                 ? <video src={entry.preview + '#t=0.1'} muted playsInline preload="metadata" aria-hidden="true" />
-                : <img src={entry.preview} alt="" />}
+                : <UploadPreview src={entry.preview} />}
               <span className="visually-hidden">{name}, {sizeLabel(entry.file.size)}{entry.error ? ', failed: ' + entry.error : entry.status === 'done' ? ', uploaded' : ''}</span>
               {active && <span className="item-label" aria-hidden="true">
                 {entry.status === 'queued' ? 'Waiting' : entry.status === 'uploading' ? entry.progress + '%' : <CameraSpinner size={24} inherit decorative />}

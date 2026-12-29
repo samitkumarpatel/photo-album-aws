@@ -79,7 +79,8 @@ public class PhotoProcessor {
             return Outcome.SKIPPED;
         }
 
-        Path file = Files.createTempFile("original-", ".bin");
+        Path workDirectory = Files.createTempDirectory("photo-");
+        Path file = workDirectory.resolve("original.bin");
         try {
             try (InputStream in = storage.open(photo.objectKey())) {
                 Files.copy(in, file, StandardCopyOption.REPLACE_EXISTING);
@@ -92,10 +93,19 @@ public class PhotoProcessor {
             }
             DetectedMedia media = detected.get();
             MediaMetadata metadata = MediaMetadata.read(file, media);
-            Derivatives derivatives = derivatives(file, media, photo, metadata, derivedPrefix);
+            Path pixels = file;
+            if (media.isHeif() && !tooLarge(metadata)) {
+                Path jpeg = HeifDecoder.toJpeg(file, workDirectory).orElse(null);
+                int[] size = jpeg == null ? null : imageSize(jpeg);
+                if (size != null) {
+                    pixels = jpeg;
+                    metadata = metadata.upright(size[0], size[1]);
+                }
+            }
+            Derivatives derivatives = derivatives(pixels, media, photo, metadata, derivedPrefix);
             return save(albumId, photo, PhotoStatus.READY, metadata, derivatives);
         } finally {
-            Files.deleteIfExists(file);
+            HeifDecoder.deleteDirectory(workDirectory);
         }
     }
 
@@ -141,8 +151,8 @@ public class PhotoProcessor {
     }
 
     /**
-     * Decodes with ImageIO, or returns null when no reader exists (HEIC, AVIF) or the image is too large. Huge sources
-     * are subsampled while decoding down to about twice the display size, which bounds memory; the halving in
+     * Decodes with ImageIO, or returns null when no reader exists (HEIC and AVIF that {@link HeifDecoder}
+     * could not convert) or the image is too large. Huge sources are subsampled while decoding down to about twice the display size, which bounds memory; the halving in
      * {@link Images#fit} then smooths away the subsampling's aliasing.
      */
     private BufferedImage decode(Path file, Photo photo) throws IOException {
@@ -164,6 +174,25 @@ public class PhotoProcessor {
                 int step = Math.max(1, Math.max(width, height) / (2 * DISPLAY_EDGE));
                 if (step > 1) param.setSourceSubsampling(step, step, 0, 0);
                 return reader.read(0, param);
+            } finally {
+                reader.dispose();
+            }
+        }
+    }
+
+    private static boolean tooLarge(MediaMetadata metadata) {
+        return metadata.width() != null && metadata.height() != null
+                && (long) metadata.width() * metadata.height() > MAX_DECODE_PIXELS;
+    }
+
+    private static int[] imageSize(Path file) throws IOException {
+        try (ImageInputStream in = ImageIO.createImageInputStream(file.toFile())) {
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(in);
+            if (!readers.hasNext()) return null;
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(in, true, true);
+                return new int[]{reader.getWidth(0), reader.getHeight(0)};
             } finally {
                 reader.dispose();
             }

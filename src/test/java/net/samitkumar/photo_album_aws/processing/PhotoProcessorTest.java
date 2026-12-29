@@ -22,6 +22,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class PhotoProcessorTest {
     InMemoryAlbumRepository repository;
@@ -128,6 +129,36 @@ class PhotoProcessorTest {
         assertEquals(PhotoStatus.READY, reload(heic).status());
         assertNull(reload(heic).thumbnailKey());
         assertNull(reload(video).displayKey());
+    }
+
+    /** The stored pixels are 640x480 and the container turns them 90 degrees clockwise, as phones do for portraits. */
+    @Test
+    void decodesHeicUprightWhenLibheifIsInstalled() throws IOException {
+        assumeTrue(heifToolInstalled(), "heif-dec is not installed");
+        Photo photo = upload("image/heic", resource("rotated.heic"));
+
+        assertEquals(Outcome.READY, processor.process(albumId, photo.id()));
+
+        Photo done = reload(photo);
+        assertEquals(480, done.width());
+        assertEquals(640, done.height());
+        assertSize(480, 640, done.displayKey());
+        assertSize(300, 400, done.thumbnailKey());
+        BufferedImage display = read(done.displayKey());
+        assertDominant(Color.RED, display.getRGB(470, 10));
+        assertDominant(Color.BLUE, display.getRGB(10, 10));
+    }
+
+    private static boolean heifToolInstalled() {
+        return java.util.Arrays.stream(System.getenv("PATH").split(java.io.File.pathSeparator))
+                .anyMatch(dir -> java.nio.file.Files.isExecutable(java.nio.file.Path.of(dir, "heif-dec"))
+                        || java.nio.file.Files.isExecutable(java.nio.file.Path.of(dir, "heif-convert")));
+    }
+
+    private static byte[] resource(String name) throws IOException {
+        try (InputStream in = PhotoProcessorTest.class.getResourceAsStream("/media/" + name)) {
+            return in.readAllBytes();
+        }
     }
 
     @Test

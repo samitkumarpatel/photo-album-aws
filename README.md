@@ -112,7 +112,7 @@ export AWS_REGION=eu-north-1
 
 For S3 mode, the application role needs `s3:PutObject`, `s3:GetObject`, and `s3:DeleteObject` on `arn:aws:s3:::your-private-bucket/photo-album/*`, and `s3:ListBucket` on the bucket for that prefix. No public ACL is set; keep S3 Block Public Access enabled.
 
-Uploaded originals are processed into WebP thumbnail (400 px) and display (2048 px) images, and their size and capture date are read from EXIF. Locally this runs inside the API (`PHOTO_ALBUM_PROCESSING_MODE=in-process`, the default). On AWS, S3 events go through SQS to a worker Lambda (`processing.S3EventWorkerHandler`) and the API sets `PHOTO_ALBUM_PROCESSING_MODE=events`.
+Uploaded originals are processed into WebP thumbnail (400 px) and display (2048 px) images, and their size and capture date are read from EXIF. HEIC, HEIF and AVIF are decoded with libheif's `heif-dec`, which the Lambda image includes; locally, install it with `sudo apt install libheif-examples` (or `brew install libheif`), otherwise these photos have no thumbnails. HEIC originals are kept as uploaded, and browsers that can't open them convert them on the device when editing. Locally this runs inside the API (`PHOTO_ALBUM_PROCESSING_MODE=in-process`, the default). On AWS, S3 events go through SQS to a worker Lambda (`processing.S3EventWorkerHandler`) and the API sets `PHOTO_ALBUM_PROCESSING_MODE=events`.
 
 ## DynamoDB album data
 

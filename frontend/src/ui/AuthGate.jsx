@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { Camera, LogIn } from 'lucide-react'
 import { PageLoader } from './CameraSpinner.jsx'
-import { CALLBACK_PATH, PASSKEY_DONE_PATH, PASSKEY_PATH, authEnabled, completeSignIn, currentUser, onSignedOut, openPasskeyPage, passkeysEnabled, signIn } from './auth.js'
+import { CALLBACK_PATH, PASSKEY_DONE_PATH, PASSKEY_PATH, addPasskey, authEnabled, completeSignIn, currentUser, onSignedOut, openPasskeyPage, passkeysEnabled, signIn } from './auth.js'
 
 const Account = createContext(null)
 /** `{ id, email, admin }` of the signed-in user, or null when sign-in is off or the page is public. */
@@ -13,8 +13,7 @@ export default function AuthGate({ children }) {
   const { pathname } = useLocation()
   if (!authEnabled || pathname.startsWith('/share/')) return children
   if (pathname === CALLBACK_PATH) return <Callback />
-  // Cognito may add a code here, which is not needed: this browser is already signed in.
-  if (pathname === PASSKEY_DONE_PATH) return <Navigate replace to="/" />
+  if (pathname === PASSKEY_DONE_PATH) return <PasskeyDone />
   return <RequireSignIn>{pathname === PASSKEY_PATH ? <PasskeySetup /> : children}</RequireSignIn>
 }
 
@@ -39,6 +38,12 @@ function RequireSignIn({ children }) {
 function PasskeySetup() {
   useEffect(() => { if (passkeysEnabled) openPasskeyPage() }, [])
   return passkeysEnabled ? <PageLoader label="Opening passkey setup…" /> : <Navigate replace to="/" />
+}
+
+/** Cognito reports the lack of its own session here; without a word the user would think a passkey was added. */
+function PasskeyDone() {
+  const expired = new URLSearchParams(useLocation().search).get('result') === 'invalid_session'
+  return expired ? <SignInScreen message="No passkey was added. Sign in again to add one." onSubmit={addPasskey} /> : <Navigate replace to="/" />
 }
 
 function Callback() {

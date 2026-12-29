@@ -231,7 +231,7 @@ Known cost to revisit: listing albums reads every album's partition, because the
 - Add Spring Security resource server configuration for Cognito.
 - ~~Add the Lambda handler using the chosen Spring adapter.~~ **Done:** `lambda.StreamLambdaHandler` (function URL, HTTP API v2 events) and a `lambda` profile. The repo-root `Dockerfile` builds one image on `public.ecr.aws/lambda/java:25` for the API and the worker.
 - ~~Remove `SpaController`.~~ **Done differently:** it stays for local runs and is switched off by `spring.application.spa.enabled=false` in the `lambda` profile.
-- ~~Add a worker module for SQS events.~~ **Done** (`processing/`): magic-byte validation (a mismatch means `FAILED`, original kept), EXIF dimensions and `takenAt`, WebP derivatives via webp-imageio with a JPEG fallback, a lean non-web Spring context, and `S3EventWorkerHandler` with batch item failures. HEIC, AVIF, video and images over 100 MP become ready without derivatives. Locally `spring.application.processing.mode=in-process` runs it in the API; on AWS it is `events`.
+- ~~Add a worker module for SQS events.~~ **Done** (`processing/`): magic-byte validation (a mismatch means `FAILED`, original kept), EXIF dimensions and `takenAt`, WebP derivatives via webp-imageio with a JPEG fallback, a lean non-web Spring context, and `S3EventWorkerHandler` with batch item failures. HEIC and AVIF are decoded with libheif from the Lambda image. Video and images over 100 MP become ready without derivatives. Locally `spring.application.processing.mode=in-process` runs it in the API; on AWS it is `events`.
 
 ### Frontend
 
@@ -293,7 +293,7 @@ The Terraform lives in [`infrastructure/`](../infrastructure/README.md): a self-
 
 - Python container Lambda behind an SQS job queue. A job record in DynamoDB tracks status, and the SPA polls it.
 - First features: background removal and object eraser.
-- Later: upscaling, HEIC and RAW decoding, metadata-preserving export, content search.
+- Later: upscaling, RAW decoding, metadata-preserving export, content search.
 - Move to ECS or AWS Batch with GPUs only if CPU Lambda becomes too slow.
 
 ### Phase 6: social features and analytics

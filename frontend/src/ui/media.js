@@ -7,6 +7,15 @@
  */
 
 export const isVideo = item => item.contentType?.startsWith('video/')
+
+const TYPE_BY_EXTENSION = { heic: 'image/heic', heif: 'image/heif' }
+
+/** Windows and Linux browsers often report no type for HEIC files, so fill it in from the extension. */
+export function withMediaType(file) {
+  const type = !file.type && TYPE_BY_EXTENSION[file.name.split('.').pop().toLowerCase()]
+  return type ? new File([file], file.name, { type, lastModified: file.lastModified }) : file
+}
+
 export const statusOf = item => item.status || 'READY'
 export const isAbsoluteUrl = url => /^([a-z][a-z\d+.-]*:|\/\/)/i.test(url)
 

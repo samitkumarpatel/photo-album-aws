@@ -60,6 +60,9 @@ record MediaMetadata(Integer width, Integer height, int orientation, Instant tak
             new Dimensions(ExifSubIFDDirectory.class, ExifDirectoryBase.TAG_EXIF_IMAGE_WIDTH, ExifDirectoryBase.TAG_EXIF_IMAGE_HEIGHT),
             new Dimensions(HeifDirectory.class, HeifDirectory.TAG_IMAGE_WIDTH, HeifDirectory.TAG_IMAGE_HEIGHT));
 
+    /** The same photo after decoding to upright pixels, whose real size replaces what the file claimed. */
+    MediaMetadata upright(int width, int height) { return new MediaMetadata(width, height, 1, takenAt); }
+
     /** Never throws: unreadable metadata just means no metadata. */
     static MediaMetadata read(Path file, DetectedMedia media) {
         Metadata metadata;
@@ -69,7 +72,7 @@ record MediaMetadata(Integer width, Integer height, int orientation, Instant tak
             log.debug("No readable metadata in {} file: {}", media, e.toString());
             return NONE;
         }
-        int[] size = dimensions(metadata, media == DetectedMedia.HEIC || media == DetectedMedia.HEIF || media == DetectedMedia.AVIF
+        int[] size = dimensions(metadata, media.isHeif()
                 ? HEIF_DIMENSIONS : CODEC_DIMENSIONS);
         int orientation = media.kind == MediaSniffer.Kind.IMAGE ? orientation(metadata) : 1;
         boolean swap = media.kind == MediaSniffer.Kind.IMAGE ? swapsAxes(orientation) : quarterTurnVideo(metadata);

@@ -2,7 +2,25 @@ import { useEffect, useState } from 'react'
 import { RotateCcw } from 'lucide-react'
 import { api } from '../api.js'
 import CameraSpinner from '../CameraSpinner.jsx'
+import { fetchMedia } from './loadImage.js'
+import { heicToJpeg } from './heic.js'
 import './collage.css'
+
+/** Versions show their original pixels, which may be HEIC that this browser can't open. */
+function VersionImage({ src, alt }) {
+  const [failed, setFailed] = useState(false)
+  const [converted, setConverted] = useState(null)
+  useEffect(() => {
+    if (!failed) return
+    const abort = new AbortController()
+    let url
+    fetchMedia(src, abort.signal).then(blob => heicToJpeg(blob, abort.signal))
+      .then(jpeg => { if (jpeg && !abort.signal.aborted) { url = URL.createObjectURL(jpeg); setConverted(url) } })
+      .catch(e => { if (e.name !== 'AbortError') console.warn('Version preview could not be opened', e) })
+    return () => { abort.abort(); if (url) URL.revokeObjectURL(url) }
+  }, [failed, src])
+  return <img src={converted || src} alt={alt} onError={() => setFailed(true)} />
+}
 
 export default function VersionHistory({ item, Dialog, close, onRestored }) {
   const [versions, setVersions] = useState(null)
@@ -28,7 +46,7 @@ export default function VersionHistory({ item, Dialog, close, onRestored }) {
   return <Dialog title="Photo edit history" description={item.filename + ' · Restore any saved version as a new edit.'} close={close} busy={busy} wide>
     {!versions && !error && <p role="status"><CameraSpinner size={24} inherit decorative />Loading history…</p>}
     {chosen && <>
-      <div className="collage-preview history-preview"><img src={(compare ? current : chosen)?.url} alt={compare ? 'Current photo' : 'Selected version preview'} /></div>
+      <div className="collage-preview history-preview"><VersionImage key={(compare ? current : chosen)?.url} src={(compare ? current : chosen)?.url} alt={compare ? 'Current photo' : 'Selected version preview'} /></div>
       <button className="button secondary" aria-pressed={compare} onClick={() => setCompare(value => !value)} disabled={chosen.current}>{compare ? 'Show selected version' : 'Compare with current'}</button>
       <div className="version-list" role="group" aria-label="Saved photo versions">{versions.map(version => <button key={version.version} className={'version-row' + (version.version === chosen.version ? ' selected' : '')} aria-pressed={version.version === chosen.version} disabled={busy} onClick={() => { setChosen(version); setCompare(false) }}>
         <strong>{version.version === 1 ? 'Original' : 'Version ' + version.version}{version.current ? ' · Current' : ''}</strong><span>{new Date(version.changedAt).toLocaleString()} · {version.hasRecipe ? 'Editable settings saved' : 'Saved image'}</span>

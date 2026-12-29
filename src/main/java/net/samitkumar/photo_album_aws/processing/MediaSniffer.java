@@ -48,6 +48,9 @@ final class MediaSniffer {
             this.contentTypes = contentTypes;
         }
 
+        /** Stored in the HEIF container, which ImageIO cannot read; see {@link HeifDecoder}. */
+        boolean isHeif() { return this == HEIC || this == HEIF || this == AVIF; }
+
         /** True if a client declaring {@code contentType} could legitimately have sent this kind of file. */
         boolean matches(String contentType) {
             if (contentType == null) return false;

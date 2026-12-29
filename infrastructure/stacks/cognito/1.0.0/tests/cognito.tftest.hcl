@@ -50,14 +50,14 @@ run "email_codes_for_admin_created_users_only" {
     error_message = "Rotation needs ALLOW_REFRESH_TOKEN_AUTH absent, and a browser client has no secret."
   }
   assert {
-    condition     = aws_cognito_user_pool_client.web.callback_urls == toset(["https://example.com/auth/callback", "https://example.com/auth/passkey/done", "http://localhost:5173/auth/callback", "http://localhost:5173/auth/passkey/done"])
-    error_message = "Callback URLs must match the frontend's /auth/callback and /auth/passkey/done."
+    condition     = aws_cognito_user_pool_client.web.callback_urls == toset(["https://example.com/auth/callback", "http://localhost:5173/auth/callback"])
+    error_message = "Callback URLs must match the frontend's /auth/callback."
   }
 }
 
 run "passkeys_need_a_login_domain" {
   assert {
-    condition     = !contains(aws_cognito_user_pool.this.sign_in_policy[0].allowed_first_auth_factors, "WEB_AUTHN") && length(aws_cognito_user_pool_domain.login) == 0 && output.dns_alias == null
+    condition     = !contains(aws_cognito_user_pool.this.sign_in_policy[0].allowed_first_auth_factors, "WEB_AUTHN") && length(aws_cognito_user_pool_domain.login) == 0 && length(aws_cognito_user_pool_client.passkeys) == 0 && output.dns_alias == null
     error_message = "Without login_domain there must be no passkeys, which would be tied to the prefix domain."
   }
 }
@@ -75,6 +75,22 @@ run "login_domain_turns_on_passkeys" {
   assert {
     condition     = output.login_url == "https://auth.example.com" && aws_cognito_user_pool_domain.login["auth.example.com"].managed_login_version == 2 && aws_cognito_user_pool_domain.this.domain == "test"
     error_message = "The login URL moves to the custom domain; the prefix domain stays."
+  }
+}
+
+run "only_the_passkeys_client_can_change_the_account" {
+  variables { login_domain = "auth.example.com" }
+  assert {
+    condition     = !contains(aws_cognito_user_pool_client.web.allowed_oauth_scopes, "aws.cognito.signin.user.admin")
+    error_message = "The everyday session must not be able to change the account."
+  }
+  assert {
+    condition     = aws_cognito_user_pool_client.passkeys["auth.example.com"].write_attributes == toset(["locale"]) && aws_cognito_user_pool_client.passkeys["auth.example.com"].access_token_validity == 15
+    error_message = "The passkeys client must stay short-lived and unable to change the email address."
+  }
+  assert {
+    condition     = aws_cognito_user_pool_client.passkeys["auth.example.com"].callback_urls == toset(["https://example.com/passkeys", "http://localhost:5173/passkeys"]) && length(aws_cognito_managed_login_branding.client) == 2
+    error_message = "The client must return to the frontend's /passkeys and needs its own login style."
   }
 }
 

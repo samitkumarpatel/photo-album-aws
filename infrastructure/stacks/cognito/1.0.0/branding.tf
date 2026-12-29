@@ -45,9 +45,11 @@ locals {
 }
 
 # Managed login shows nothing for a client until it has a style.
-resource "aws_cognito_managed_login_branding" "web" {
+resource "aws_cognito_managed_login_branding" "client" {
+  for_each = merge({ web = aws_cognito_user_pool_client.web.id }, { for domain, client in aws_cognito_user_pool_client.passkeys : "passkeys" => client.id })
+
   user_pool_id = aws_cognito_user_pool.this.id
-  client_id    = aws_cognito_user_pool_client.web.id
+  client_id    = each.value
   settings     = jsonencode(local.sign_in_style)
 
   dynamic "asset" {
@@ -64,4 +66,9 @@ resource "aws_cognito_managed_login_branding" "web" {
       bytes      = filebase64("${path.module}/assets/${asset.value.file}")
     }
   }
+}
+
+moved {
+  from = aws_cognito_managed_login_branding.web
+  to   = aws_cognito_managed_login_branding.client["web"]
 }

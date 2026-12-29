@@ -6,6 +6,11 @@ on:
     paths:
       - "frontend/**"
       - ".github/workflows/deploy-frontend.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - ".github/workflows/deploy-frontend.yml"
   workflow_dispatch:
     inputs:
       target_environment:
@@ -17,10 +22,35 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
+  test:
+    name: Test and build frontend
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Test and build
+        working-directory: frontend
+        run: |
+          npm ci
+          npm test
+          npm run build
+
   deploy-frontend:
+    needs: test
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      id-token: write
     name: Build and deploy frontend to dev
     runs-on: ubuntu-24.04
     environment:
@@ -34,6 +64,7 @@ jobs:
       # Public values from `terraform output cognito`, stored as variables of the GitHub environment.
       VITE_COGNITO_AUTHORITY: ${{ vars.COGNITO_AUTHORITY }}
       VITE_COGNITO_CLIENT_ID: ${{ vars.COGNITO_CLIENT_ID }}
+      VITE_COGNITO_PASSKEY_CLIENT_ID: ${{ vars.COGNITO_PASSKEY_CLIENT_ID }}
       VITE_COGNITO_LOGIN_URL: ${{ vars.COGNITO_LOGIN_URL }}
       FRONTEND_BUCKET: photo-album-dev-257222191091-frontend
       CLOUDFRONT_DISTRIBUTION_ID: E265JXMW0GJPCK

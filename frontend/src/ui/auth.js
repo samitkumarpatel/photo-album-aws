@@ -8,9 +8,6 @@ import { UserManager, WebStorageStateStore } from 'oidc-client-ts'
 
 const env = import.meta.env || {}
 export const CALLBACK_PATH = '/auth/callback'
-/** Signed-in users who open this are sent to Cognito's page for adding a passkey, which returns them to PASSKEY_DONE_PATH. */
-export const PASSKEY_PATH = '/auth/passkey'
-export const PASSKEY_DONE_PATH = '/auth/passkey/done'
 // Renew this long before expiry, so a request never leaves with a token that expires on the way.
 const RENEW_BEFORE_SECONDS = 60
 
@@ -91,11 +88,6 @@ export function cognitoLogoutUrl(loginUrl, clientId, origin) {
   return loginUrl.replace(/\/+$/, '') + '/logout?' + new URLSearchParams({ client_id: clientId, logout_uri: origin + '/' })
 }
 
-/** Cognito's page for adding a passkey. It needs the sign-in cookie of the login domain. */
-export function cognitoPasskeyUrl(loginUrl, clientId, origin) {
-  return loginUrl.replace(/\/+$/, '') + '/passkeys/add?' + new URLSearchParams({ client_id: clientId, redirect_uri: origin + PASSKEY_DONE_PATH, response_type: 'code', scope: 'openid email' })
-}
-
 /** Passkeys are tied to the login domain, so they are only offered once that is our own (see the Cognito stack). */
 export const supportsPasskeys = loginUrl => !!loginUrl && !new URL(loginUrl).hostname.endsWith('.amazoncognito.com')
 
@@ -121,13 +113,6 @@ const session = authEnabled ? createSession({
 
 export const currentUser = () => session ? session.currentUser() : Promise.resolve(null)
 export const signIn = returnTo => session.signIn(returnTo)
-export const passkeysEnabled = authEnabled && supportsPasskeys(env.VITE_COGNITO_LOGIN_URL) && typeof PublicKeyCredential !== 'undefined'
-/**
- * Goes through sign-in first: Cognito's own session is shorter than ours and is needed to add a passkey. While it lasts
- * this passes straight through, otherwise it asks for a code.
- */
-export const addPasskey = () => session.signIn(PASSKEY_PATH)
-export const openPasskeyPage = () => location.replace(cognitoPasskeyUrl(env.VITE_COGNITO_LOGIN_URL, env.VITE_COGNITO_CLIENT_ID, location.origin))
 export const completeSignIn = url => session.completeSignIn(url)
 export const signOut = () => session.signOut(
   cognitoLogoutUrl(env.VITE_COGNITO_LOGIN_URL, env.VITE_COGNITO_CLIENT_ID, location.origin), url => location.assign(url))

@@ -18,6 +18,11 @@ output "client_id" {
   value       = aws_cognito_user_pool_client.web.id
 }
 
+output "passkey_client_id" {
+  description = "Client ID of the passkeys page, or null without a custom domain. Public, not a secret."
+  value       = var.login_domain == null ? null : aws_cognito_user_pool_client.passkeys[var.login_domain].id
+}
+
 output "login_url" {
   description = "Base URL of the hosted sign-in pages."
   value       = local.login_url

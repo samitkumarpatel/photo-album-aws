@@ -26,6 +26,26 @@ permissions:
   id-token: write
 
 jobs:
+  test:
+    name: Test backend
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+
+      # Some tests start DynamoDB and S3 in containers.
+      - name: Test
+        run: ./mvnw --batch-mode test
+
   build-and-publish:
     name: Build and publish image
     runs-on: ubuntu-24.04
@@ -48,6 +68,7 @@ jobs:
           java-version: "25"
           cache: maven
 
+      # The test job runs the tests; deployments wait for both.
       - name: Package JVM application
         run: ./mvnw --batch-mode -DskipTests package
 
@@ -125,7 +146,7 @@ jobs:
 
   deploy-api:
     name: Deploy API Lambda
-    needs: build-and-publish
+    needs: [build-and-publish, test]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     concurrency:
@@ -156,7 +177,7 @@ jobs:
 
   deploy-worker:
     name: Deploy worker Lambda
-    needs: build-and-publish
+    needs: [build-and-publish, test]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     concurrency:

@@ -1,0 +1,64 @@
+name: Check Terraform
+
+# Checks only. Changes are planned and applied by hand, and no AWS credentials are used here.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "infrastructure/**"
+      - ".github/workflows/terraform.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "infrastructure/**"
+      - ".github/workflows/terraform.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  format:
+    name: Format
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.14.9
+      - run: terraform fmt -check -diff -recursive infrastructure
+
+  validate:
+    name: Validate ${{ matrix.environment }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [dev, prod]
+    defaults:
+      run:
+        working-directory: infrastructure/environments/${{ matrix.environment }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.14.9
+      - run: terraform init -backend=false -input=false -lockfile=readonly
+      - run: terraform validate
+
+  test:
+    name: Test ${{ matrix.stack }} stack
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [backend, cognito]
+    defaults:
+      run:
+        working-directory: infrastructure/stacks/${{ matrix.stack }}/1.0.0
+    steps:
+      - uses: actions/checkout@v6
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.14.9
+      - run: terraform init -backend=false -input=false
+      - run: terraform test

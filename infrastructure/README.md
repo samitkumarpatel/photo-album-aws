@@ -103,7 +103,9 @@ Prod has no authorizer yet. On Lambda the API refuses requests without a validat
 Turning it on for an existing pool interrupts new sign-ins: Cognito's discovery document names the new domain at once, but a new domain can take up to an hour to work everywhere. After the apply:
 
 1. Wait until `https://auth.<domain>/login` answers.
-2. Set the GitHub `dev` variable `COGNITO_LOGIN_URL` to the `login_url` in `terraform output cognito`, and run the frontend workflow. Sign-out uses this value, and the app offers **Add a passkey** in the account menu only when it is not an `amazoncognito.com` address.
+2. Set the GitHub `dev` variables `COGNITO_LOGIN_URL` and `COGNITO_PASSKEY_CLIENT_ID` to `login_url` and `passkey_client_id` in `terraform output cognito`, and run the frontend workflow. Sign-out uses the first; the app offers **Passkeys** in the account menu only when both are set and the login address is our own.
+
+Cognito lets people list and remove their passkeys only with a scope that also allows other account changes. The everyday session does not get it. The `/passkeys` page signs in through a second app client, with 15-minute tokens kept in memory that the API does not accept.
 
 `branding.tf` in the Cognito stack styles the hosted sign-in pages to match the app's sign-in screen; change the colors in both places. Changing the logo replaces the style, so the hosted pages can be blank for a few seconds during the apply.
 

@@ -9,7 +9,9 @@ import {
 } from 'lucide-react'
 import './editor/collage.css'
 import { api } from './api.js'
-import { addPasskey, passkeysEnabled, signOut } from './auth.js'
+import { signOut } from './auth.js'
+import { PASSKEYS_PATH, passkeysEnabled } from './passkeys.js'
+import { PasskeysPage } from './Passkeys.jsx'
 import { useAccount } from './AuthGate.jsx'
 import { aspectStyle, downloadOriginal, isBroken, isVideo, isViewable, mediaUrl, needsPolling, statusOf, withMediaType, withStaged } from './media.js'
 import { completeUpload, createUpload, discardUpload, intentExpired, multipartUpload, putFile } from './upload/uploads.js'
@@ -178,12 +180,11 @@ function ThemeMenu() {
 }
 
 function AccountMenu() {
-  const { notify } = useUI()
   const account = useAccount()
   const navigate = useNavigate()
   if (!account) return null
   return <span className="account-slot"><Menu label={'Account: ' + (account.email || 'signed in')} icon={<UserRound size={20} />}
-    items={[...(account.admin ? [{ key: 'people', label: 'People', icon: <UsersRound size={18} />, onSelect: () => navigate('/people') }] : []), ...(passkeysEnabled ? [{ key: 'passkey', label: 'Add a passkey', icon: <KeyRound size={18} />, onSelect: () => addPasskey().catch(() => notify('Could not reach the sign-in service. Check your connection and try again.')) }] : []), { key: 'sign-out', label: 'Sign out' + (account.email ? ' ' + account.email : ''), icon: <LogOut size={18} />, onSelect: signOut }]} /></span>
+    items={[...(account.admin ? [{ key: 'people', label: 'People', icon: <UsersRound size={18} />, onSelect: () => navigate('/people') }] : []), ...(passkeysEnabled ? [{ key: 'passkey', label: 'Passkeys', icon: <KeyRound size={18} />, onSelect: () => navigate(PASSKEYS_PATH) }] : []), { key: 'sign-out', label: 'Sign out' + (account.email ? ' ' + account.email : ''), icon: <LogOut size={18} />, onSelect: signOut }]} /></span>
 }
 
 /* ---------- app shell ---------- */
@@ -325,6 +326,7 @@ function App() {
       <Route path="/photos" element={<PhotoLibrary key="photos" />} />
       <Route path="/favorites" element={<PhotoLibrary key="favorites" favorites />} />
       <Route path="/trash" element={<TrashPage Dialog={Dialog} Hero={Hero} ErrorNotice={ErrorNotice} onChanged={refresh} notify={notify} />} />
+      <Route path={PASSKEYS_PATH} element={<PasskeysPage Dialog={Dialog} Hero={Hero} ErrorNotice={ErrorNotice} notify={notify} />} />
       <Route path="/people" element={<PeoplePage Dialog={Dialog} Hero={Hero} ErrorNotice={ErrorNotice} notify={notify} />} />
       <Route path="/albums/:albumId" element={<AlbumPage />} />
       <Route path="*" element={<NotFound />} />

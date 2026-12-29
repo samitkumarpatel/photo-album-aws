@@ -79,7 +79,7 @@ CORS already allows the `Authorization` header. The authorizer rejects preflight
 - `api.js`: attach the token in `apiFetch`, **only for relative `/api/` URLs**. `downloadArchive.js` passes signed CloudFront/S3 URLs through the same function, and those must never receive the token.
 - `uploads.js`: the multipart fallback uses its own XHR and needs the header; the presigned PUT must not have it.
 - Renew the token before it expires. On a 401, renew once and retry, then send the user to sign in and back to the same page.
-- `deploy-frontend.yml`: reads `COGNITO_AUTHORITY`, `COGNITO_CLIENT_ID` and `COGNITO_LOGIN_URL` from the GitHub `dev` environment variables (public values). When unset, sign-in is off, as in local development.
+- `deploy-frontend.yml`: reads `COGNITO_AUTHORITY`, `COGNITO_CLIENT_ID`, `COGNITO_PASSKEY_CLIENT_ID` and `COGNITO_LOGIN_URL` from the GitHub `dev` environment variables (public values). When unset, sign-in is off, as in local development.
 
 ### Rollout
 

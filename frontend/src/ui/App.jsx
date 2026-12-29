@@ -1299,14 +1299,53 @@ function SharingPage() {
   const { albums, refresh, notify, loading, error } = useUI()
   const [managing, setManaging] = useState(null)
   useSharingClock()
+  const [view, setView] = useState('active')
   const shared = albums.filter(a => activeShares(a).length)
-  return <main id="main" className="page"><Hero title="Sharing" description="See active album links and manage their expiry or revoke access." />
+  return <main id="main" className="page"><Hero title="Sharing" description=" See active album links and manage their expiry or revoke access." />
+    <div className="share-view-toggle" role="group" aria-label="Sharing view">
+      {[['active', 'Active links'], ['history', 'Link history']].map(([key, label]) => <button type="button" key={key} aria-pressed={view === key} className={'chip' + (view === key ? ' selected' : '')} onClick={() => setView(key)}>{label}</button>)}
+    </div>
+    {view === 'history' ? <ShareAuditList albums={albums} /> : <>
     {error && <ErrorNotice message={error} retry={refresh} />}
     {loading ? <PageLoader label="Loading sharing…" /> : error && !albums.length ? null : !shared.length ? <Empty icon={Share2} title="No active share links" description="Your albums are private. Open an album to create a link." /> : shared.map(a => <section className="album-sharing" key={a.id}><Link to={'/albums/' + a.id}>{a.name}{a.owner ? ' · ' + a.owner : ''}</Link><SharingBadge album={a} /><button className="button secondary" onClick={() => setManaging(a.id)}>Manage links</button></section>)}
+    </>}
     {managing && albums.find(a => a.id === managing) && <ShareDialog album={albums.find(a => a.id === managing)} close={() => setManaging(null)} notify={notify} onChanged={refresh} />}
   </main>
 }
 
+const shareActions = { CREATED: 'Created', UPDATED: 'Changed', REVOKED: 'Revoked', ALBUM_DELETED: 'Closed because the album was deleted' }
+const shareTime = value => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+/** Every link ever made, also for albums that no longer exist. Read-only: active links are managed in the other view. */
+function ShareAuditList({ albums }) {
+  const [links, setLinks] = useState(null)
+  const [error, setError] = useState('')
+  const load = useCallback(async () => {
+    setError('')
+    try { setLinks(await api('/api/shares/history')) }
+    catch (error) { setError(error.message) }
+  }, [])
+  useEffect(() => { load() }, [load])
+  if (error) return <ErrorNotice message={error} retry={load} />
+  if (!links) return <PageLoader label="Loading link history…" />
+  if (!links.length) return <Empty icon={Share2} title="No share links yet" description="Every link you create is listed here, also after it stops working." />
+  return <ul className="share-audit">{links.map(link => {
+    const active = !link.endedAt && new Date(link.expiresAt).getTime() > Date.now()
+    const status = link.endReason === 'ALBUM_DELETED' ? 'Album deleted' : link.endedAt ? 'Revoked' : active ? 'Active' : 'Expired'
+    return <li key={link.token}>
+      <div className="share-audit-title">
+        {albums.some(a => a.id === link.albumId) ? <Link to={'/albums/' + link.albumId}>{link.albumName}</Link> : <strong>{link.albumName}</strong>}
+        <span className={'share-link-status' + (active ? '' : ' inactive')}>{status} · {active && 'Expires '}{shareTime(link.endedAt || link.expiresAt)}</span>
+      </div>
+      {(link.owner || link.label || link.recipient) && <p>{[link.owner, link.label, link.recipient].filter(Boolean).join(' · ')}</p>}
+      <code>{shareUrl(link.token)}</code>
+      {link.changes.length > 0 && <details><summary>{plural(link.changes.length, 'event')}</summary><ol>{link.changes.map((change, i) => <li key={i}>
+        <time dateTime={change.at}>{shareTime(change.at)}</time> · {shareActions[change.action]} by {change.by === 'You' ? 'you' : change.by}
+        {(change.action === 'CREATED' || change.action === 'UPDATED') && <> · expires {shareTime(change.expiresAt)}{change.label && ' · ' + change.label}</>}
+      </li>)}</ol></details>}
+      {!link.createdAt && <p>Made before the history was kept, so its creation date is unknown.</p>}
+    </li>
+  })}</ul>
+}
 const shareUrl = token => location.origin + '/share/' + token
 const localShareDate = iso => {
   const date = new Date(iso)

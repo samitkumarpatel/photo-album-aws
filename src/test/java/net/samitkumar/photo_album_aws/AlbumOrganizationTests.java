@@ -6,6 +6,7 @@ import net.samitkumar.photo_album_aws.controller.AlbumController.*;
 import net.samitkumar.photo_album_aws.controller.AlbumOrganizationController;
 import net.samitkumar.photo_album_aws.controller.AlbumOrganizationController.*;
 import net.samitkumar.photo_album_aws.controller.CreativeController;
+import net.samitkumar.photo_album_aws.controller.ShareAuditController;
 import net.samitkumar.photo_album_aws.media.ApiMediaUrlSigner;
 import net.samitkumar.photo_album_aws.media.MediaProperties;
 import net.samitkumar.photo_album_aws.repository.InMemoryAlbumRepository;
@@ -39,6 +40,21 @@ class AlbumOrganizationTests {
     }
     private Photo raw(UUID a, UUID p) { return repository.findPhotoIncludingDeleted(a, p).orElseThrow(); }
     private void status(HttpStatus expected, org.junit.jupiter.api.function.Executable run) { assertEquals(expected, assertThrows(ResponseStatusException.class, run).getStatusCode()); }
+
+    @Test void trashingAnAlbumIsLoggedOnItsLinksAndRestoringDoesNotReviveThem() throws IOException {
+        var a = albums.createAlbum(new CreateAlbum("Trip", null));
+        var link = albums.createShare(a.id(), new CreateShare(1, DurationUnit.DAYS));
+        var organization = organization(new InMemoryMediaStorage());
+        var trashed = organization.trashAlbum(a.id());
+        organization.restore(trashed.id());
+
+        assertNotNull(albums.shareHistory(a.id()).getFirst().revokedAt());
+        organization.purge(organization.trashAlbum(a.id()).id());
+        var logged = new ShareAuditController(repository, albums, CurrentUser.local()).history();
+        assertEquals(1, logged.size());
+        assertEquals(link.token(), logged.getFirst().token());
+        assertEquals(List.of(ShareAudit.Action.CREATED, ShareAudit.Action.ALBUM_DELETED), logged.getFirst().changes().stream().map(ShareAuditController.Change::action).toList());
+    }
 
     @Test void deletedPreviewsServeRetainedThumbnailsWithoutRestoringItems() throws IOException {
         var a = album("Trip"); var p = upload(a.id(), "a.jpg");

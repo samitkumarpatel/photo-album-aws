@@ -120,6 +120,24 @@ class LibraryAccessTests {
     private static final String ADMIN = "[admin]";
     private MockHttpServletRequestBuilder json(MockHttpServletRequestBuilder request, String body) { return request.contentType("application/json").content(body); }
 
+    @Test void linkHistoryShowsOnlyTheCallersLinksExceptToAdmins() throws Exception {
+        when(users.emails()).thenReturn(Map.of("hana", "hana@example.com", "first-admin", "admin@example.com"));
+        var hanas = album("hana"); var ivans = album("ivan");
+        String body = "{\"amount\":1,\"unit\":\"DAYS\"}";
+        mvc().perform(json(as(post("/api/albums/" + hanas.id() + "/shares"), "hana", null), body)).andExpect(status().isCreated());
+        mvc().perform(json(as(post("/api/albums/" + hanas.id() + "/shares"), "first-admin", ADMIN), body)).andExpect(status().isCreated());
+        mvc().perform(json(as(post("/api/albums/" + ivans.id() + "/shares"), "ivan", null), body)).andExpect(status().isCreated());
+        mvc().perform(as(delete("/api/albums/" + hanas.id()), "hana", null)).andExpect(status().isNoContent());
+
+        mvc().perform(as(get("/api/shares/history"), "hana", null)).andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[*].changes[0].by").value(org.hamcrest.Matchers.containsInAnyOrder("You", "An admin")))
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("@example.com"))));
+        // Hana's library has no albums left, and an admin still sees its links.
+        mvc().perform(as(get("/api/shares/history"), "first-admin", ADMIN))
+                .andExpect(jsonPath("$[?(@.albumId=='" + hanas.id() + "')].owner").value(org.hamcrest.Matchers.contains("hana@example.com", "hana@example.com")))
+                .andExpect(jsonPath("$[?(@.albumId=='" + ivans.id() + "')]").isNotEmpty());
+    }
+
     @Test void adminsListOpenAndChangeEveryonesAlbumsAndSeeWhoseTheyAre() throws Exception {
         when(users.emails()).thenReturn(Map.of("gina", "gina@example.com", "first-admin", "admin@example.com"));
         var ginas = album("gina"); var original = album(CurrentUser.DEFAULT_LIBRARY);

@@ -1,8 +1,8 @@
 import { createContext, useContext, useEffect, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { Camera, LogIn } from 'lucide-react'
 import { PageLoader } from './CameraSpinner.jsx'
-import { CALLBACK_PATH, authEnabled, completeSignIn, currentUser, onSignedOut, signIn } from './auth.js'
+import { CALLBACK_PATH, PASSKEY_DONE_PATH, PASSKEY_PATH, addPasskey, authEnabled, completeSignIn, currentUser, onSignedOut, openPasskeyPage, passkeysEnabled, signIn } from './auth.js'
 
 const Account = createContext(null)
 /** `{ id, email, admin }` of the signed-in user, or null when sign-in is off or the page is public. */
@@ -13,7 +13,8 @@ export default function AuthGate({ children }) {
   const { pathname } = useLocation()
   if (!authEnabled || pathname.startsWith('/share/')) return children
   if (pathname === CALLBACK_PATH) return <Callback />
-  return <RequireSignIn>{children}</RequireSignIn>
+  if (pathname === PASSKEY_DONE_PATH) return <PasskeyDone />
+  return <RequireSignIn>{pathname === PASSKEY_PATH ? <PasskeySetup /> : children}</RequireSignIn>
 }
 
 function RequireSignIn({ children }) {
@@ -34,6 +35,17 @@ function RequireSignIn({ children }) {
   return <SignInScreen message={state.message} onSubmit={() => signIn(pathname + search)} />
 }
 
+function PasskeySetup() {
+  useEffect(() => { if (passkeysEnabled) openPasskeyPage() }, [])
+  return passkeysEnabled ? <PageLoader label="Opening passkey setup…" /> : <Navigate replace to="/" />
+}
+
+/** Cognito reports the lack of its own session here; without a word the user would think a passkey was added. */
+function PasskeyDone() {
+  const expired = new URLSearchParams(useLocation().search).get('result') === 'invalid_session'
+  return expired ? <SignInScreen message="No passkey was added. Sign in again to add one." onSubmit={addPasskey} /> : <Navigate replace to="/" />
+}
+
 function Callback() {
   const navigate = useNavigate()
   const [error, setError] = useState('')
@@ -47,7 +59,7 @@ function Callback() {
   return error ? <SignInScreen message={error} onSubmit={() => signIn('/')} /> : <PageLoader label="Signing you in…" />
 }
 
-function SignInScreen({ message, label = 'Sign in with email', onSubmit }) {
+function SignInScreen({ message, label = passkeysEnabled ? 'Sign in' : 'Sign in with email', onSubmit }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   async function submit() {
@@ -58,7 +70,7 @@ function SignInScreen({ message, label = 'Sign in with email', onSubmit }) {
   return <main id="main" className="sign-in"><div className="sign-in-card">
     <span className="brand-mark"><Camera size={28} /></span>
     <h1>Stillroom</h1>
-    <p>Your photos, kept private. We’ll email you a one-time code, so there’s no password to remember.</p>
+    <p>Your photos, kept private. {passkeysEnabled ? 'Use a passkey or a one-time code sent by email.' : 'We’ll email you a one-time code.'} There’s no password to remember.</p>
     {(error || message) && <p className="sign-in-message" role="alert">{error || message}</p>}
     <button className="button primary" onClick={submit} disabled={busy}><LogIn size={18} />{busy ? 'Opening…' : label}</button>
   </div></main>

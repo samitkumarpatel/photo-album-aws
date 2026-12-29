@@ -1,11 +1,13 @@
-# Sign-in with emailed one-time codes. Only admins create users; nobody has a password.
+# Sign-in with emailed one-time codes, and passkeys when login_domain is set. Only admins create users; nobody has a
+# password.
 data "aws_region" "current" {}
 data "aws_caller_identity" "current" {}
 data "aws_partition" "current" {}
 
 locals {
-  issuer    = "https://${aws_cognito_user_pool.this.endpoint}"
-  login_url = "https://${aws_cognito_user_pool_domain.this.domain}.auth.${data.aws_region.current.region}.amazoncognito.com"
+  issuer     = "https://${aws_cognito_user_pool.this.endpoint}"
+  prefix_url = "https://${aws_cognito_user_pool_domain.this.domain}.auth.${data.aws_region.current.region}.amazoncognito.com"
+  login_url  = var.login_domain == null ? local.prefix_url : "https://${aws_cognito_user_pool_domain.login[var.login_domain].domain}"
 
   identity_arn_prefix = "arn:${data.aws_partition.current.partition}:ses:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:identity"
 }
@@ -25,7 +27,16 @@ resource "aws_cognito_user_pool" "this" {
   # PASSWORD is listed because Cognito does not allow removing it from this list. Users are created without one,
   # and neither account recovery nor the app client gives them a way to set one.
   sign_in_policy {
-    allowed_first_auth_factors = ["PASSWORD", "EMAIL_OTP"]
+    allowed_first_auth_factors = concat(["PASSWORD", "EMAIL_OTP"], var.login_domain == null ? [] : ["WEB_AUTHN"])
+  }
+
+  # A passkey is the only factor, so the device must confirm who is holding it (fingerprint, face or PIN).
+  dynamic "web_authn_configuration" {
+    for_each = local.custom_domain
+    content {
+      relying_party_id  = web_authn_configuration.value
+      user_verification = "required"
+    }
   }
 
   # Users with MFA cannot sign in with a one-time code.
@@ -65,7 +76,7 @@ resource "aws_cognito_user_pool_client" "web" {
   allowed_oauth_flows                  = ["code"]
   allowed_oauth_scopes                 = ["openid", "email"]
   supported_identity_providers         = ["COGNITO"]
-  callback_urls                        = [for url in var.site_urls : "${url}/auth/callback"]
+  callback_urls                        = flatten([for url in var.site_urls : ["${url}/auth/callback", "${url}/auth/passkey/done"]])
   logout_urls                          = [for url in var.site_urls : "${url}/"]
 
   # Refresh token rotation requires ALLOW_REFRESH_TOKEN_AUTH to be absent.

@@ -8,13 +8,19 @@ variable "login_domain_prefix" {
   type        = string
 }
 
+variable "login_domain" {
+  description = "Hostname for the sign-in pages, for example \"auth.example.com\", in the zone route53_zone_id. Also turns on passkeys, which stop working if this changes. Null keeps only the prefix domain."
+  type        = string
+  default     = null
+}
+
 variable "email_domain" {
   description = "Domain that sends sign-in codes through Amazon SES."
   type        = string
 }
 
 variable "route53_zone_id" {
-  description = "Public hosted zone of email_domain, for the SES verification and DKIM records."
+  description = "Public hosted zone of email_domain, for the SES verification and DKIM records and the login_domain certificate."
   type        = string
 }
 

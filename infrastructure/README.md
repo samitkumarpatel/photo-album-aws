@@ -8,7 +8,7 @@ Terraform provisions the application as one reusable stack per environment. Each
 infrastructure/
   stacks/backend/1.0.0/     versioned, self-contained application backend stack
   stacks/frontend/1.0.0/   per-site private S3 and CloudFront stack, with optional ACM custom domain
-  stacks/cognito/1.0.0/    user pool with emailed one-time codes, first admin, and the SES sender
+  stacks/cognito/1.0.0/    user pool with emailed one-time codes and passkeys, optional login domain, first admin, and the SES sender
   stacks/github-actions/1.0.0/ per-repository GitHub Actions deploy role
   stacks/route53/1.0.0/    public hosted zone and ALIAS records pointing at the frontend and API
   modules/api_gateway_http/0.0.1/ shared HTTP API Gateway with routing, logs, CORS, throttling, and optional custom domains
@@ -97,6 +97,13 @@ Set `admin_email` in `environments/dev/admin.auto.tfvars`, which git ignores. `r
 The API function gets `iam_statements` for managing users in this pool and their SES addresses, in a role of its own. `require_sign_in` also sets the API's `PHOTO_ALBUM_AUTH_MODE`: `gateway` gives each user a private library, `local` keeps one shared library.
 
 Prod has no authorizer yet. On Lambda the API refuses requests without a validated user unless `PHOTO_ALBUM_AUTH_MODE=local` is set, so add the Cognito stack to prod before deploying this version there.
+
+`login_domain` moves the hosted sign-in pages to your own hostname (dev uses `auth.<domain>`) and turns on passkeys. The stack creates the us-east-1 certificate; the route53 stack owns the `auth` alias record. Email codes stay as the fallback. Passkeys belong to that hostname, so changing it later makes all of them unusable. The apex must already have an A record, or Cognito rejects the domain.
+
+Turning it on for an existing pool interrupts new sign-ins: Cognito's discovery document names the new domain at once, but a new domain can take up to an hour to work everywhere. After the apply:
+
+1. Wait until `https://auth.<domain>/login` answers.
+2. Set the GitHub `dev` variable `COGNITO_LOGIN_URL` to the `login_url` in `terraform output cognito`, and run the frontend workflow. Sign-out uses this value, and the app offers **Add a passkey** in the account menu only when it is not an `amazoncognito.com` address.
 
 `branding.tf` in the Cognito stack styles the hosted sign-in pages to match the app's sign-in screen; change the colors in both places. Changing the logo replaces the style, so the hosted pages can be blank for a few seconds during the apply.
 

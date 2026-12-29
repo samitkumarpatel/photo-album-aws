@@ -123,11 +123,17 @@ module "cognito" {
 
   name                = "photo-album-dev"
   login_domain_prefix = "photo-album-dev-${data.aws_caller_identity.current.account_id}"
+  login_domain        = "auth.${local.domain}" # passkeys belong to this name; do not change it
   email_domain        = local.domain
   route53_zone_id     = module.route53.zone_id
   sender_name         = "Stillroom"
   admin_email         = var.admin_email
   site_urls           = ["https://${local.domain}", "https://www.${local.domain}", "http://localhost:5173"]
+
+  providers = {
+    aws           = aws
+    aws.us_east_1 = aws.us_east_1
+  }
 }
 
 module "frontend" {
@@ -159,9 +165,10 @@ module "route53" {
 
   dns = local.domain
   records = {
-    "@" = module.frontend["photo-album"].dns_alias
-    www = module.frontend["photo-album"].dns_alias
-    api = module.photo_album.dns_alias
+    "@"  = module.frontend["photo-album"].dns_alias
+    www  = module.frontend["photo-album"].dns_alias
+    api  = module.photo_album.dns_alias
+    auth = module.cognito.dns_alias
   }
 }
 

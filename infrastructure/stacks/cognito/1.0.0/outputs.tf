@@ -23,6 +23,15 @@ output "login_url" {
   value       = local.login_url
 }
 
+output "dns_alias" {
+  description = "Target for the login_domain ALIAS record, or null without a custom domain."
+  value = var.login_domain == null ? null : {
+    name    = aws_cognito_user_pool_domain.login[var.login_domain].cloudfront_distribution
+    zone_id = aws_cognito_user_pool_domain.login[var.login_domain].cloudfront_distribution_zone_id
+    ipv6    = true
+  }
+}
+
 output "admin_sub" {
   description = "User ID of the first admin."
   value       = aws_cognito_user.admin.sub

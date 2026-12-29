@@ -37,7 +37,7 @@ Browser (SPA) ── one-time code, PKCE ──▶ Cognito managed login
 | Email delivery | **Amazon SES, staying in the sandbox** | Adding a user also registers their address with SES, so no production access is needed |
 | Admin role | Cognito group `admin`, sent in the access token | The API checks it; hiding the button is not enough |
 | Sign-in UI | Cognito managed login, authorization code + PKCE, public client (no secret) | No password screens to build or secure |
-| Login domain | Cognito prefix domain | A custom `auth.your-task.dev` can follow. Move before enabling passkeys, which are tied to the domain |
+| Login domain | `auth.your-task.dev`, next to the original Cognito prefix domain | Passkeys are tied to the domain, so it must not change once people have registered them |
 | Plan tier | Essentials | Needed for managed login and email codes; free up to 10,000 direct-sign-in users a month |
 | API credential | **Access token**, not ID token | Meant for APIs. The gateway requires scope `openid`, which ID tokens do not carry |
 | Enforcement | **API Gateway validates tokens.** No Spring Security | A small Terraform change, and strangers are rejected before Lambda runs. In Phase 2 the API reads the user from the already validated token |
@@ -134,7 +134,7 @@ Infrastructure is applied **twice**: before the merge and after it. The API keep
 
 ## Phase 3: later options
 
-Open sign-up (with storage quotas), Google sign-in, passkeys, custom login domain, account deletion, a content security policy, recipient-only shares.
+Open sign-up (with storage quotas), Google sign-in, account deletion, a content security policy, recipient-only shares.
 
 ## Tests
 
@@ -153,7 +153,7 @@ LocalStack's free edition has no Cognito, so automated tests supply the gateway'
 | --- | --- |
 | New user misses the AWS email, or its link expires | Status and Resend on the People screen; the admin tells them to expect it and check spam |
 | 200 emails a day used up, so codes stop arriving | Refresh tokens keep sign-ins infrequent; alarm on SES send volume; request production access as the group grows |
-| Whoever controls the mailbox can sign in | Inherent to emailed codes. Use a strongly protected mailbox for the admin; consider passkeys later |
+| Whoever controls the mailbox can sign in | Inherent to emailed codes. Use a strongly protected mailbox for the admin; passkeys are available, but email codes remain a fallback for everyone |
 | Email outage locks everyone out | Keep AWS console access as the fallback; consider a second admin |
 | Browsers cannot read the gateway's own 401 | Checked live: it carries the CORS headers |
 | `<img>` tags cannot send a token | No effect on AWS, where media URLs are signed. Cognito mode with in-memory storage is unsupported |

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { SignedOutError, cognitoLogoutUrl, createSession, safeReturnPath } from '../src/ui/auth.js'
+import { PASSKEY_PATH, SignedOutError, cognitoLogoutUrl, cognitoPasskeyUrl, createSession, safeReturnPath, supportsPasskeys } from '../src/ui/auth.js'
 import { needsToken } from '../src/ui/api.js'
 
 const user = (access_token, expires_in = 3600, refresh_token = 'refresh') => ({ access_token, expires_in, refresh_token })
@@ -71,4 +71,21 @@ test('the one-time callback code is redeemed once', async () => {
 test('sign-out uses the Cognito URL format', () => {
   assert.equal(cognitoLogoutUrl('https://x.auth.eu-north-1.amazoncognito.com/', 'id', 'https://your-task.dev'),
     'https://x.auth.eu-north-1.amazoncognito.com/logout?client_id=id&logout_uri=https%3A%2F%2Fyour-task.dev%2F')
+})
+
+test('the passkey page gets a registered return URL', () => {
+  const url = new URL(cognitoPasskeyUrl('https://auth.example.com/', 'client', 'https://example.com'))
+  assert.equal(url.origin + url.pathname, 'https://auth.example.com/passkeys/add')
+  assert.equal(url.searchParams.get('client_id'), 'client')
+  assert.equal(url.searchParams.get('redirect_uri'), 'https://example.com/auth/passkey/done')
+})
+
+test('passkeys are only offered on our own login domain', () => {
+  assert.equal(supportsPasskeys('https://auth.example.com'), true)
+  assert.equal(supportsPasskeys('https://prefix.auth.eu-north-1.amazoncognito.com'), false)
+  assert.equal(supportsPasskeys(undefined), false)
+})
+
+test('sign-in can return to the passkey setup page', () => {
+  assert.equal(safeReturnPath(PASSKEY_PATH), PASSKEY_PATH)
 })

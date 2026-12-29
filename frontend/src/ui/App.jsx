@@ -4,12 +4,12 @@ import CameraSpinner, { PageLoader } from './CameraSpinner.jsx'
 import ScrollHints from './ScrollHints.jsx'
 import {
   Sparkles, Box, ArrowDownToLine, ArrowDownWideNarrow, ArrowLeft, ArrowUpNarrowWide, Camera, Check, CheckCircle2, ChevronLeft, ChevronRight,
-  Clock3, Copy, Ellipsis, FolderOpen, FolderPlus, Heart, Image, ImageOff, ImagePlus, Images, Info, LogOut, Play, Plus, Search, Share2, LayoutGrid,
+  Clock3, Copy, Ellipsis, FolderOpen, FolderPlus, Heart, Image, ImageOff, ImagePlus, Images, Info, LogOut, Play, Plus, Search, Share2, KeyRound, LayoutGrid,
   Minimize2, Monitor, Moon, Pencil, RotateCcw, SlidersHorizontal, Star, Sun, Trash2, TriangleAlert, Upload, UserRound, UsersRound, X, ZoomIn, ZoomOut,
 } from 'lucide-react'
 import './editor/collage.css'
 import { api } from './api.js'
-import { signOut } from './auth.js'
+import { addPasskey, passkeysEnabled, signOut } from './auth.js'
 import { useAccount } from './AuthGate.jsx'
 import { aspectStyle, downloadOriginal, isBroken, isVideo, isViewable, mediaUrl, needsPolling, statusOf, withMediaType, withStaged } from './media.js'
 import { completeUpload, createUpload, discardUpload, intentExpired, multipartUpload, putFile } from './upload/uploads.js'
@@ -178,11 +178,12 @@ function ThemeMenu() {
 }
 
 function AccountMenu() {
+  const { notify } = useUI()
   const account = useAccount()
   const navigate = useNavigate()
   if (!account) return null
   return <span className="account-slot"><Menu label={'Account: ' + (account.email || 'signed in')} icon={<UserRound size={20} />}
-    items={[...(account.admin ? [{ key: 'people', label: 'People', icon: <UsersRound size={18} />, onSelect: () => navigate('/people') }] : []), { key: 'sign-out', label: 'Sign out' + (account.email ? ' ' + account.email : ''), icon: <LogOut size={18} />, onSelect: signOut }]} /></span>
+    items={[...(account.admin ? [{ key: 'people', label: 'People', icon: <UsersRound size={18} />, onSelect: () => navigate('/people') }] : []), ...(passkeysEnabled ? [{ key: 'passkey', label: 'Add a passkey', icon: <KeyRound size={18} />, onSelect: () => addPasskey().catch(() => notify('Could not reach the sign-in service. Check your connection and try again.')) }] : []), { key: 'sign-out', label: 'Sign out' + (account.email ? ' ' + account.email : ''), icon: <LogOut size={18} />, onSelect: signOut }]} /></span>
 }
 
 /* ---------- app shell ---------- */

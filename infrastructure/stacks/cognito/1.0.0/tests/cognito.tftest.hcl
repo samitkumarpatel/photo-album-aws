@@ -11,6 +11,21 @@ mock_provider "aws" {
   }
 }
 
+mock_provider "aws" {
+  alias = "us_east_1"
+  mock_resource "aws_acm_certificate" {
+    defaults = {
+      arn = "arn:aws:acm:us-east-1:123456789012:certificate/12345678-1234-1234-1234-123456789012"
+      domain_validation_options = [{
+        domain_name = "auth.example.com", resource_record_name = "_x.auth.example.com", resource_record_type = "CNAME", resource_record_value = "_y.acm-validations.aws"
+      }]
+    }
+  }
+  mock_resource "aws_acm_certificate_validation" {
+    defaults = { certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/12345678-1234-1234-1234-123456789012" }
+  }
+}
+
 variables {
   name                = "test"
   login_domain_prefix = "test"
@@ -35,8 +50,31 @@ run "email_codes_for_admin_created_users_only" {
     error_message = "Rotation needs ALLOW_REFRESH_TOKEN_AUTH absent, and a browser client has no secret."
   }
   assert {
-    condition     = aws_cognito_user_pool_client.web.callback_urls == toset(["https://example.com/auth/callback", "http://localhost:5173/auth/callback"])
-    error_message = "Callback URLs must match the frontend's /auth/callback."
+    condition     = aws_cognito_user_pool_client.web.callback_urls == toset(["https://example.com/auth/callback", "https://example.com/auth/passkey/done", "http://localhost:5173/auth/callback", "http://localhost:5173/auth/passkey/done"])
+    error_message = "Callback URLs must match the frontend's /auth/callback and /auth/passkey/done."
+  }
+}
+
+run "passkeys_need_a_login_domain" {
+  assert {
+    condition     = !contains(aws_cognito_user_pool.this.sign_in_policy[0].allowed_first_auth_factors, "WEB_AUTHN") && length(aws_cognito_user_pool_domain.login) == 0 && output.dns_alias == null
+    error_message = "Without login_domain there must be no passkeys, which would be tied to the prefix domain."
+  }
+}
+
+run "login_domain_turns_on_passkeys" {
+  variables { login_domain = "auth.example.com" }
+  assert {
+    condition     = toset(aws_cognito_user_pool.this.sign_in_policy[0].allowed_first_auth_factors) == toset(["PASSWORD", "EMAIL_OTP", "WEB_AUTHN"])
+    error_message = "Passkeys are added next to email codes, which remain the fallback."
+  }
+  assert {
+    condition     = aws_cognito_user_pool.this.web_authn_configuration[0].relying_party_id == "auth.example.com" && aws_cognito_user_pool.this.web_authn_configuration[0].user_verification == "required"
+    error_message = "Passkeys must belong to the login domain and verify the user."
+  }
+  assert {
+    condition     = output.login_url == "https://auth.example.com" && aws_cognito_user_pool_domain.login["auth.example.com"].managed_login_version == 2 && aws_cognito_user_pool_domain.this.domain == "test"
+    error_message = "The login URL moves to the custom domain; the prefix domain stays."
   }
 }
 

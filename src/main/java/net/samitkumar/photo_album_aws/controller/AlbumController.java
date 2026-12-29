@@ -52,6 +52,7 @@ public class AlbumController {
     private final ProcessingTrigger processingTrigger;
     private final PhotoHistory history;
     private final CurrentUser currentUser;
+    private final ShareAudit audit;
     /** Off until email delivery and recipient verification exist: a recipient email is only an unverified label. */
     private final boolean emailSharingEnabled;
 
@@ -67,6 +68,7 @@ public class AlbumController {
         this.emailSharingEnabled = emailSharingEnabled;
         this.repository = repository;
         this.currentUser = currentUser;
+        this.audit = new ShareAudit(repository, currentUser);
         this.mediaStorage = mediaStorage;
         this.uploadUrlSigner = uploadUrlSigner;
         this.mediaUrlSigner = mediaUrlSigner;
@@ -148,6 +150,7 @@ public class AlbumController {
     @DeleteMapping("/{albumId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteAlbum(@PathVariable UUID albumId) {
+        closeShares(albumId, repository.findById(albumId).or(() -> repository.findDeletedById(albumId)).orElseThrow(AlbumController::albumNotFound).name());
         var album = repository.delete(albumId).orElseThrow(AlbumController::albumNotFound);
         for (Photo photo : album.photos()) deleteKeysQuietly(albumId, photo);
         deletePrefixQuietly(albumId, "originals/" + albumId + "/");
@@ -360,7 +363,7 @@ public class AlbumController {
     @PostMapping("/{albumId}/shares")
     @ResponseStatus(HttpStatus.CREATED)
     public ShareResponse createShare(@PathVariable UUID albumId, @Valid @RequestBody CreateShare request) {
-        requireAlbum(albumId);
+        Album album = requireAlbum(albumId);
         if (request.amount() < 1 || request.amount() > 365) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Duration must be between 1 and 365");
         ChronoUnit unit = switch (request.unit()) {
             case HOURS -> ChronoUnit.HOURS;
@@ -373,6 +376,8 @@ public class AlbumController {
         byte[] tokenBytes = new byte[32]; secureRandom.nextBytes(tokenBytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes);
         ShareDetails details = shareDetails(request.label(), request.recipient(), "");
+        // Logged first, so that no working link can be missing from the log.
+        audit.record(ShareAudit.Action.CREATED, albumId, album.name(), token, expiresAt, details.label(), details.recipient(), null);
         repository.putMetadata(albumId, "SHARE#" + token, PhotoHistory.JSON.writeValueAsString(details));
         repository.saveShare(token, new Share(albumId, expiresAt));
         ShareResponse response = new ShareResponse(token, expiresAt, details.label(), details.recipient());
@@ -396,6 +401,11 @@ public class AlbumController {
     @GetMapping("/{albumId}/shares/history")
     public List<ShareHistoryResponse> shareHistory(@PathVariable UUID albumId) {
         requireAlbum(albumId);
+        return storedShares(albumId);
+    }
+
+    /** Also works while the album is deleted but recoverable. */
+    List<ShareHistoryResponse> storedShares(UUID albumId) {
         Map<String, ShareHistoryResponse> entries = new HashMap<>();
         repository.listMetadata(albumId, "SHARE_HISTORY#").values().forEach(json -> {
             ShareHistoryResponse entry = PhotoHistory.JSON.readValue(json, ShareHistoryResponse.class);
@@ -411,6 +421,27 @@ public class AlbumController {
                 .toList();
     }
 
+    /** Before an album goes to the trash or is removed for good: ends its links and logs what the album knows about them. */
+    void closeShares(UUID albumId, String albumName) {
+        Instant now = Instant.now();
+        for (var link : storedShares(albumId)) {
+            importShare(albumId, albumName, link);
+            if (link.revokedAt() != null || !link.expiresAt().isAfter(now)) continue;
+            audit.record(ShareAudit.Action.ALBUM_DELETED, albumId, albumName, link.token(), link.expiresAt(), link.label(), link.recipient(), now);
+            rememberShare(albumId, new ShareResponse(link.token(), link.expiresAt(), link.label(), link.recipient()), now);
+        }
+        for (var share : repository.listShares(albumId)) {
+            repository.deleteShare(share.token());
+            repository.deleteMetadata(albumId, "SHARE#" + share.token());
+        }
+    }
+
+    /** Copies a link from before the log existed into it, once. */
+    private void importShare(UUID albumId, String albumName, ShareHistoryResponse link) {
+        if (!audit.knows(albumId, link.token()))
+            audit.record(ShareAudit.Action.IMPORTED, albumId, albumName, link.token(), link.expiresAt(), link.label(), link.recipient(), link.revokedAt());
+    }
+
     private void rememberShare(UUID albumId, ShareResponse link, Instant revokedAt) {
         repository.putMetadata(albumId, "SHARE_HISTORY#" + link.token(), PhotoHistory.JSON.writeValueAsString(
                 new ShareHistoryResponse(link.token(), link.expiresAt(), link.label(), link.recipient(), revokedAt)));
@@ -419,9 +450,12 @@ public class AlbumController {
     @DeleteMapping("/{albumId}/shares/{token}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void revokeShare(@PathVariable UUID albumId, @PathVariable String token) {
-        requireAlbum(albumId);
+        Album album = requireAlbum(albumId);
         Share current = repository.findShare(token).filter(s -> s.albumId().equals(albumId)).orElseThrow(AlbumController::shareNotFound);
-        rememberShare(albumId, shareResponse(albumId, token, current.expiresAt()), Instant.now());
+        ShareResponse link = shareResponse(albumId, token, current.expiresAt());
+        Instant now = Instant.now();
+        audit.record(ShareAudit.Action.REVOKED, albumId, album.name(), token, link.expiresAt(), link.label(), link.recipient(), now);
+        rememberShare(albumId, link, now);
         repository.deleteShare(token);
         repository.deleteMetadata(albumId, "SHARE#" + token);
     }
@@ -444,12 +478,15 @@ public class AlbumController {
     }
     @PatchMapping("/{albumId}/shares/{token}")
     public ShareResponse updateShare(@PathVariable UUID albumId, @PathVariable String token, @Valid @RequestBody UpdateShare request) {
-        requireAlbum(albumId);
+        Album album = requireAlbum(albumId);
         Share current = repository.findShare(token).filter(v -> v.albumId().equals(albumId)).orElseThrow(AlbumController::shareNotFound);
         if (!current.expiresAt().isAfter(Instant.now())) throw new ResponseStatusException(HttpStatus.GONE, "This link expired. Create a new link.");
         if (request.expiresAt() == null || !request.expiresAt().isAfter(Instant.now()) || request.expiresAt().isAfter(Instant.now().plus(Duration.ofDays(3650))))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a future expiry within 10 years");
-        ShareDetails details = shareDetails(request.label(), request.recipient(), shareResponse(albumId, token, current.expiresAt()).recipient());
+        ShareResponse previous = shareResponse(albumId, token, current.expiresAt());
+        ShareDetails details = shareDetails(request.label(), request.recipient(), previous.recipient());
+        importShare(albumId, album.name(), new ShareHistoryResponse(token, previous.expiresAt(), previous.label(), previous.recipient(), null));
+        audit.record(ShareAudit.Action.UPDATED, albumId, album.name(), token, request.expiresAt(), details.label(), details.recipient(), null);
         repository.putMetadata(albumId, "SHARE#" + token, PhotoHistory.JSON.writeValueAsString(details));
         repository.saveShare(token, new Share(albumId, request.expiresAt()));
         ShareResponse response = shareResponse(albumId, token, request.expiresAt());

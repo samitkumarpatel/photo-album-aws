@@ -1,6 +1,7 @@
 package net.samitkumar.photo_album_aws;
 
 import net.samitkumar.photo_album_aws.users.CurrentUser;import net.samitkumar.photo_album_aws.controller.AlbumController;
+import net.samitkumar.photo_album_aws.controller.ShareAuditController;
 import net.samitkumar.photo_album_aws.repository.InMemoryAlbumRepository;
 import net.samitkumar.photo_album_aws.repository.AlbumRepository;
 
@@ -444,6 +445,38 @@ class AlbumControllerTests {
         assertStatus(HttpStatus.NOT_FOUND, () -> reopened.sharedAlbum(link.token()));
         assertStatus(HttpStatus.NOT_FOUND, () -> reopened.updateShare(album.id(), link.token(),
                 new AlbumController.UpdateShare(later, "Reopened", null)));
+    }
+
+    @Test
+    void auditKeepsEveryLinkAndChangeAfterTheAlbumIsGone() {
+        var audit = new ShareAuditController(repository, controller, CurrentUser.local());
+        var album = controller.createAlbum(new AlbumController.CreateAlbum("Trip", null));
+        var day = new AlbumController.CreateShare(1, AlbumController.DurationUnit.DAYS, "Family", "");
+        var revoked = controller.createShare(album.id(), day);
+        var open = controller.createShare(album.id(), day);
+        Instant later = revoked.expiresAt().plus(Duration.ofDays(2));
+        controller.updateShare(album.id(), revoked.token(), new AlbumController.UpdateShare(later, "Friends", null));
+        controller.revokeShare(album.id(), revoked.token());
+        // A link from before the log existed.
+        repository.saveShare("legacy-link", new AlbumController.Share(album.id(), later));
+        assertEquals(3, audit.history().size());
+
+        controller.deleteAlbum(album.id());
+        var links = audit.history();
+        assertEquals(3, links.size());
+        var first = links.stream().filter(l -> l.token().equals(revoked.token())).findFirst().orElseThrow();
+        assertEquals("Trip", first.albumName());
+        assertEquals(ShareAudit.Action.REVOKED, first.endReason());
+        assertEquals(List.of(ShareAudit.Action.CREATED, ShareAudit.Action.UPDATED, ShareAudit.Action.REVOKED), first.changes().stream().map(ShareAuditController.Change::action).toList());
+        assertEquals(List.of("Family", "Friends", "Friends"), first.changes().stream().map(ShareAuditController.Change::label).toList());
+        assertEquals(revoked.expiresAt(), first.changes().getFirst().expiresAt());
+        assertEquals("You", first.changes().getFirst().by());
+        for (String token : List.of(open.token(), "legacy-link")) {
+            var link = links.stream().filter(l -> l.token().equals(token)).findFirst().orElseThrow();
+            assertEquals(ShareAudit.Action.ALBUM_DELETED, link.endReason());
+            assertEquals(token.equals("legacy-link"), link.createdAt() == null);
+            assertStatus(HttpStatus.NOT_FOUND, () -> controller.sharedAlbum(token));
+        }
     }
 
     @Test

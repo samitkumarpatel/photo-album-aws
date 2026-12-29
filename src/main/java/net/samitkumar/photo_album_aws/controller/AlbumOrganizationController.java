@@ -91,14 +91,8 @@ public class AlbumOrganizationController {
         if (!repository.setAlbumDeleted(albumId, false, true)) {
             repository.deleteTrash(owner, entry.id().toString()); throw error(HttpStatus.CONFLICT, "The album changed. Try again.");
         }
-        revokeLinks(albumId);
+        albums.closeShares(albumId, album.name());
         return view(new Deleted(owner, entry));
-    }
-
-    private void revokeLinks(UUID albumId) {
-        for (var share : repository.listShares(albumId)) {
-            repository.deleteShare(share.token()); repository.deleteMetadata(albumId, "SHARE#" + share.token());
-        }
     }
 
     /** Deleted items stay with the album's owner, so the owner can restore what an admin deleted. */
@@ -171,7 +165,7 @@ public class AlbumOrganizationController {
         var entry = deleted.entry();
         if (!entry.expiresAt().isAfter(Instant.now())) { purgeEntry(deleted); throw error(HttpStatus.GONE, "The recovery period has expired"); }
         if (entry.photoId() == null) {
-            revokeLinks(entry.albumId()); // never reactivate a link that survived a failed revocation
+            albums.closeShares(entry.albumId(), entry.albumName()); // never reactivate a link that survived a failed revocation
             if (!repository.setAlbumDeleted(entry.albumId(), true, false)) throw error(HttpStatus.CONFLICT, "The album is no longer recoverable. Permanent deletion may have started.");
             for (Photo photo : album(entry.albumId()).photos()) if (photo.status() == PhotoStatus.PROCESSING) processing.uploaded(entry.albumId(), photo.id());
         } else {
@@ -204,6 +198,7 @@ public class AlbumOrganizationController {
                     for (String key : new String[]{photo.objectKey(), photo.thumbnailKey(), photo.displayKey()})
                         if (key != null && roots.stream().noneMatch(key::startsWith)) storage.delete(key);
                 }
+                albums.closeShares(entry.albumId(), removed.get().name());
                 repository.delete(entry.albumId());
                 for (var child : entries(deleted.owner(), "")) if (child.entry().albumId().equals(entry.albumId())) repository.deleteTrash(deleted.owner(), child.entry().id().toString());
             }

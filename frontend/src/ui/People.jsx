@@ -32,7 +32,7 @@ export function PeoplePage({ Dialog, Hero, ErrorNotice, notify }) {
     catch (e) { setError(e.message) }
     finally { setBusy(false) }
   }
-  if (!account?.admin) return <main id="main" className="page"><Hero title="People" description="Only an admin can manage who signs in."><Link to="/" className="button secondary">Back to albums</Link></Hero></main>
+  if (!account?.admin) return <main id="main" className="page"><Hero title="People" description="Only an admin can manage who signs in."><Link to="/albums" className="button secondary">Back to albums</Link></Hero></main>
   return <main id="main" className="page">
     <Hero title="People" description="Everyone here can sign in and manages only their own albums. Admins see and manage all albums."><button className="button primary" onClick={() => setAdding(true)}><UserPlus size={18} />Add person</button></Hero>
     {!removing && <ErrorNotice message={error} retry={reload} />}

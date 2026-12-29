@@ -10,6 +10,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 @Controller
 @ConditionalOnProperty(prefix = "spring.application.spa", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class SpaController {
-    @GetMapping({"/", "/photos", "/sharing", "/trash", "/people", "/albums", "/albums/{albumId}", "/share/{token}", "/auth/callback"})
+    @GetMapping({"/", "/photos", "/favorites", "/sharing", "/trash", "/people", "/albums", "/albums/{albumId}", "/share/{token}", "/auth/callback"})
     public String app() { return "forward:/index.html"; }
 }

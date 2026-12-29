@@ -16,6 +16,7 @@ import { completeUpload, createUpload, discardUpload, intentExpired, multipartUp
 import { sortMedia } from './albumOrdering.js'
 import { MAX_SELECTED, selectRange } from './selection.js'
 import { PeoplePage } from './People.jsx'
+import { LIBRARY_LINKS, MenuButton, SideMenu, isCurrent, useSideMenu } from './SideMenu.jsx'
 import { BulkDialog, DownloadDialog, OrderDialog, TrashPage } from './Organization.jsx'
 
 /* ---------- helpers ---------- */
@@ -189,6 +190,7 @@ function AccountMenu() {
 function App() {
   const { pathname } = useLocation()
   const navigate = useNavigate()
+  const menu = useSideMenu()
   const shared = pathname.startsWith('/share/')
   const currentAlbumId = pathname.match(/^\/albums\/([^/]+)/)?.[1]
   const [albums, setAlbums] = useState([])
@@ -311,23 +313,22 @@ function App() {
 
   if (shared) return <Routes><Route path="/share/:token" element={<SharedAlbumPage />} /></Routes>
 
-  return <UI.Provider value={context}>
+  return <UI.Provider value={context}><div className={'app-shell' + (menu.wide && menu.collapsed ? ' menu-collapsed' : '')}>
     <a className="skip-link" href="#main">Skip to content</a>
-    <TopBar onUpload={() => setUpload({ albumId: currentAlbumId })} />
+    <TopBar menu={menu} onUpload={() => setUpload({ albumId: currentAlbumId })} />
+    <SideMenu menu={menu} />
     <Routes>
-      <Route path="/" element={<Library />} />
-      <Route path="/albums" element={<Navigate replace to="/" />} />
+      <Route path="/" element={<Navigate replace to="/photos" />} />
+      <Route path="/albums" element={<Library />} />
       <Route path="/sharing" element={<SharingPage />} />
-      <Route path="/photos" element={<PhotoLibrary />} />
+      <Route path="/photos" element={<PhotoLibrary key="photos" />} />
+      <Route path="/favorites" element={<PhotoLibrary key="favorites" favorites />} />
       <Route path="/trash" element={<TrashPage Dialog={Dialog} Hero={Hero} ErrorNotice={ErrorNotice} onChanged={refresh} notify={notify} />} />
       <Route path="/people" element={<PeoplePage Dialog={Dialog} Hero={Hero} ErrorNotice={ErrorNotice} notify={notify} />} />
       <Route path="/albums/:albumId" element={<AlbumPage />} />
       <Route path="*" element={<NotFound />} />
     </Routes>
-    <nav className="bottom-nav" aria-label="Main navigation">
-      <LibraryNav />
-      <button className="fab" aria-label="Upload photos or videos" onClick={() => setUpload({ albumId: currentAlbumId })}><Plus size={26} /></button>
-    </nav>
+    <BottomNav onUpload={() => setUpload({ albumId: currentAlbumId })} />
     {dropActive && <div className="drop-overlay" aria-hidden="true"><div><ImagePlus size={44} /><strong>Drop to upload</strong><span>Photos and videos up to 100 MB</span></div></div>}
     {createOpen && <AlbumFormDialog items={creationItems}
       close={() => setCreateOpen(false)}
@@ -352,13 +353,16 @@ function App() {
     {bulkAction && <BulkDialog {...bulkAction} albums={albums} Dialog={Dialog} close={() => setBulkAction(null)} onChanged={refresh} />}
     {archive && <DownloadDialog {...archive} Dialog={Dialog} close={() => setArchive(null)} />}
     {toast && <div role="status" className="toast"><CheckCircle2 size={18} /><span>{toast}</span><button className="icon-button" onClick={() => setToast(null)} aria-label="Dismiss notification"><X size={16} /></button></div>}
-  </UI.Provider>
+  </div></UI.Provider>
 }
 
-function TopBar({ onUpload }) {
+function TopBar({ menu, onUpload }) {
   const { query, setQuery } = useUI()
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const input = useRef(null)
+  // Wide screens always show the search field; narrower ones open it from an icon.
   const searching = open || !!query
   useEffect(() => {
     const key = e => {
@@ -369,38 +373,39 @@ function TopBar({ onUpload }) {
     return () => window.removeEventListener('keydown', key)
   }, [])
   const close = () => { setQuery(''); setOpen(false) }
+  const searchable = /^\/(photos|favorites|albums)/.test(pathname)
   return <header className={'topbar' + (searching ? ' searching' : '')}>
     <div className="topbar-inner">
-      <Link to="/" className="brand" aria-label="Stillroom home"><span className="brand-mark"><Camera size={19} /></span><span>Stillroom</span></Link>
-      <nav className="tabs" aria-label="Library sections"><LibraryNav /></nav>
+      <div className="topbar-start">
+        <MenuButton menu={menu} />
+        <Link to="/photos" className="brand" aria-label="Stillroom home"><span className="brand-mark"><Camera size={19} /></span><span>Stillroom</span></Link>
+      </div>
+      {(menu.wide || searching) && <div className="search-field">
+        <Search size={19} aria-hidden="true" />
+        <input ref={input} autoFocus={!menu.wide} type="search" value={query} onChange={e => setQuery(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Escape') { close(); e.currentTarget.blur() } else if (e.key === 'Enter' && query.trim() && !searchable) navigate('/photos') }}
+          aria-label="Search albums and filenames" placeholder="Search albums & files" />
+        {(!menu.wide || query) && <button className="icon-button small" aria-label={menu.wide ? 'Clear search' : 'Close search'} onClick={close}><X size={18} /></button>}
+      </div>}
       <div className="topbar-actions">
-        {searching
-          ? <div className="search-field">
-              <Search size={18} aria-hidden="true" />
-              <input ref={input} autoFocus type="search" value={query} onChange={e => setQuery(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Escape') close() }}
-                aria-label="Search albums and filenames" placeholder="Search albums & files" />
-              <button className="icon-button small" aria-label="Close search" onClick={close}><X size={18} /></button>
-            </div>
-          : <button className="icon-button" aria-label="Search (press /)" title="Search  /" onClick={() => setOpen(true)}><Search size={20} /></button>}
+        {!menu.wide && !searching && <button className="icon-button" aria-label="Search (press /)" title="Search  /" onClick={() => setOpen(true)}><Search size={20} /></button>}
+        <button className="button primary topbar-upload" onClick={onUpload}><Upload size={17} />Upload</button>
         <span className="theme-slot"><ThemeMenu /></span>
         <AccountMenu />
-        <button className="button primary topbar-upload" onClick={onUpload}><Upload size={17} />Upload</button>
       </div>
     </div>
   </header>
 }
 
-function LibraryNav() {
+function BottomNav({ onUpload }) {
   const { pathname } = useLocation()
-  const photosActive = pathname === '/photos'
-  const sharingActive = pathname === '/sharing'
-  const albumsActive = pathname === '/' || pathname.startsWith('/albums')
-  return <>
-    <Link to="/" aria-current={albumsActive ? 'page' : undefined} className={'nav-item' + (albumsActive ? ' active' : '')}><FolderOpen size={20} /><span>Albums</span></Link>
-    <Link to="/photos" aria-current={photosActive ? 'page' : undefined} className={'nav-item' + (photosActive ? ' active' : '')}><Images size={20} /><span>Photos</span></Link>
-    <Link to="/sharing" aria-current={sharingActive ? 'page' : undefined} className={'nav-item' + (sharingActive ? ' active' : '')}><Share2 size={20} /><span>Sharing</span></Link>
-  </>
+  return <nav className="bottom-nav" aria-label="Library sections">
+    {LIBRARY_LINKS.map(link => {
+      const { to, label, icon: Icon } = link, current = isCurrent(link, pathname)
+      return <Link key={to} to={to} aria-current={current ? 'page' : undefined} className={'nav-item' + (current ? ' active' : '')}><Icon size={20} /><span>{label}</span></Link>
+    })}
+    <button className="fab" aria-label="Upload photos or videos" onClick={onUpload}><Plus size={26} /></button>
+  </nav>
 }
 
 /* ---------- shared building blocks ---------- */
@@ -430,9 +435,9 @@ function AlbumHeader({ album, items, back, children }) {
   </header>
 }
 
-function GalleryControls({ selection, filters, items }) {
+function GalleryControls({ selection, filters, items, favorites }) {
   return <>
-    <div className="gallery-controls">{selection && !selection.enabled && <SelectionToolbar selection={selection} visible={filters.filtered} />}<MediaToolbar filters={filters} items={items} /></div>
+    <div className="gallery-controls">{selection && !selection.enabled && <SelectionToolbar selection={selection} visible={filters.filtered} />}<MediaToolbar filters={filters} items={items} favorites={favorites} /></div>
     {selection?.enabled && <SelectionToolbar selection={selection} visible={filters.filtered} />}
   </>
 }
@@ -464,7 +469,6 @@ function Library() {
   return <main id="main" className="page">
     <Hero title="Albums" description={loading ? 'Loading your library…' : query ? plural(filtered.length, 'album') + ' match “' + query.trim() + '”' : plural(albums.length, 'album') + ' · ' + plural(total, 'moment')}>
       <button className="button primary" onClick={createAlbum}><FolderPlus size={18} />New album</button>
-      <Link className="button secondary" to="/trash"><Trash2 size={18} />Recently Deleted</Link>
       {albums.length > 1 && <Segmented label="Sort albums" value={sort} onChange={setSort} options={[['recent', 'Recent'], ['name', 'A–Z']]} />}
     </Hero>
     <ErrorNotice message={error} retry={refresh} />
@@ -587,22 +591,22 @@ function useMediaFilters(items, query, order = null) {
   return { type, setType, sort, setSort, filtered, favoritesOnly, setFavoritesOnly, customOrder: order !== null }
 }
 
-function MediaToolbar({ filters, items }) {
+function MediaToolbar({ filters, items, favorites = false }) {
   const videos = items.filter(isVideo).length
   const mixed = videos > 0 && videos < items.length
   if (!items.length) return null
   return <div className="toolbar">
     {mixed && <Segmented label="Filter media" value={filters.type} onChange={filters.setType} options={[['all', 'All'], ['photos', 'Photos'], ['videos', 'Videos']]} />}
-    <button className={'pill favorites-filter' + (filters.favoritesOnly ? ' active' : '')} aria-label="Favorites" title="Favorites" aria-pressed={filters.favoritesOnly} onClick={() => filters.setFavoritesOnly(v => !v)}><Heart size={16} fill={filters.favoritesOnly ? 'currentColor' : 'none'} /><span>Favorites</span></button>
+    {!favorites && <button className={'pill favorites-filter' + (filters.favoritesOnly ? ' active' : '')} aria-label="Favorites" title="Favorites" aria-pressed={filters.favoritesOnly} onClick={() => filters.setFavoritesOnly(v => !v)}><Heart size={16} fill={filters.favoritesOnly ? 'currentColor' : 'none'} /><span>Favorites</span></button>}
     {items.length > 1 && <label className="sort-select"><span className="sr-only">Sort photos</span><select aria-label="Sort photos" value={filters.sort} onChange={e => filters.setSort(e.target.value)}>
       <option value="newest">Newest uploads</option><option value="oldest">Oldest uploads</option><option value="captured">Capture date</option><option value="filename">Filename</option>{filters.customOrder && <option value="custom">Album order</option>}
     </select></label>}
   </div>
 }
 
-function PhotoLibrary() {
+function PhotoLibrary({ favorites = false }) {
   const { albums, loading, error, query, setQuery, refresh, uploadMedia, staged, notify, favorite } = useUI()
-  const items = useMemo(() => albums.flatMap(album => withStaged(album.photos || [], staged, album.id).map(item => ({ ...item, albumId: album.id, albumName: album.name }))), [albums, staged])
+  const items = useMemo(() => albums.flatMap(album => withStaged(album.photos || [], staged, album.id).map(item => ({ ...item, albumId: album.id, albumName: album.name }))).filter(item => !favorites || item.favorite), [albums, staged, favorites])
   const filters = useMediaFilters(items, query)
   const selection = useMediaSelection(items)
   const viewable = useMemo(() => filters.filtered.filter(isViewable), [filters.filtered])
@@ -618,14 +622,15 @@ function PhotoLibrary() {
     await refresh()
   }
   return <main id="main" className="page">
-    <Hero title="Photos" description={loading ? 'Loading your library…' : query ? plural(filters.filtered.length, 'match') + ' for “' + query.trim() + '”' : countLabel(items)}>
+    <Hero title={favorites ? 'Favorites' : 'Photos'} description={loading ? 'Loading your library…' : query ? plural(filters.filtered.length, 'match') + ' for “' + query.trim() + '”' : countLabel(items)}>
       <button className="button primary hero-upload" onClick={() => uploadMedia()}><Upload size={18} />Upload</button>
     </Hero>
-    <GalleryControls selection={selection} filters={filters} items={items} />
+    <GalleryControls selection={selection} filters={filters} items={items} favorites={favorites} />
     <ErrorNotice message={error} retry={refresh} />
     {loading ? <PageLoader label="Loading your photos…" />
       : filters.filtered.length ? <MediaGroups items={filters.filtered} onOpen={item => setParams({ media: item.id })} onDelete={setDeleting} selection={selection} groupBy={['custom', 'filename'].includes(filters.sort) ? null : filters.sort === 'captured' ? 'takenAt' : 'uploadedAt'} />
       : error ? null
+      : favorites && !items.length ? <Empty icon={Heart} title="No favorites yet" description="Tap the heart on a photo or video and it will show up here."><Link className="button primary" to="/photos">Browse photos</Link></Empty>
       : <Empty title={items.length ? 'Nothing matches' : 'Make room for your moments'} description={items.length ? 'Try a different filter or search.' : 'Upload photos and videos, or drop them anywhere on this page.'}>
           <button className="button primary" onClick={items.length ? () => { filters.setType('all'); filters.setFavoritesOnly(false); setQuery('') } : () => uploadMedia()}>{items.length ? 'Reset filters' : <><Upload size={18} />Upload photos</>}</button>
         </Empty>}
@@ -779,7 +784,7 @@ function JustifiedGallery({ items, render }) {
     observer.observe(ref.current)
     return () => observer.disconnect()
   }, [])
-  const gap = width >= 900 ? 12 : width >= 600 ? 10 : 6
+  const gap = width >= 600 ? 4 : 3
   const target = width >= 1100 ? 260 : width >= 820 ? 220 : width >= 560 ? 180 : 140
   let index = 0
   return <div ref={ref} className="justified" style={{ '--gap': gap + 'px' }}>
@@ -896,11 +901,11 @@ function AlbumPage() {
     await api('/api/albums/' + albumId + '/trash', { method: 'POST' })
     const name = state.album.name
     setRemovingAlbum(false)
-    navigate('/', { replace: true })
+    navigate('/albums', { replace: true })
     notify('“' + name + '” moved to Recently Deleted')
     await refresh()
   }
-  const back = <Link className="back" to="/"><ArrowLeft size={17} />All albums</Link>
+  const back = <Link className="back" to="/albums"><ArrowLeft size={17} />All albums</Link>
   return <main id="main" className={'page album-page album-theme-' + (state.album?.presentation?.theme || 'classic')}>
     {state.loading ? <><section className="hero">{back}</section><PageLoader label="Opening album…" /></>
       : state.album ? <>
@@ -1871,7 +1876,7 @@ function SharedAlbumPage() {
 
 function NotFound() {
   return <main id="main" className="page"><Empty icon={Image} title="We couldn't find that page" description="Head back to your albums to keep browsing.">
-    <Link className="button primary" to="/">Go to albums</Link>
+    <Link className="button primary" to="/albums">Go to albums</Link>
   </Empty></main>
 }
 

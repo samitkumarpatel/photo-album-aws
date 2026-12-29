@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { ArrowDown, ArrowUp, Download, GripVertical, Play, RotateCcw, Trash2 } from 'lucide-react'
 import { api, apiUrl } from './api.js'
 import { isVideo, mediaUrl } from './media.js'
@@ -117,7 +116,7 @@ export function TrashPage({ Dialog, Hero, ErrorNotice, onChanged, notify }) {
     finally { setBusy(false) }
   }
   return <main id="main" className="page">
-    <Hero title="Recently Deleted" description="Restore deleted photos and albums within 30 days."><Link to="/" className="button secondary">Back to albums</Link></Hero>
+    <Hero title="Recently Deleted" description="Restore deleted photos and albums within 30 days."></Hero>
     <ErrorNotice message={error} retry={reload} />
     {loading ? <p role="status">Loading deleted items…</p> : !entries.length && !error ? <p className="empty">Nothing in Recently Deleted.</p>
       : <ul className="trash-list">{entries.map(entry => <li key={entry.id}><TrashPreview entry={entry} /><div><strong>{entry.name}</strong><span>{entry.kind === 'album' ? entry.count + ' items · Album' : entry.albumName} · {Math.max(1, Math.ceil((Date.parse(entry.expiresAt) - Date.now()) / 86400000))} days left{entry.owner ? ' · ' + entry.owner : ''}</span></div>

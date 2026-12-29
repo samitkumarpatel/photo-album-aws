@@ -131,7 +131,6 @@ main:focus { outline: none; }
 .topbar-inner { display: flex; align-items: center; gap: 12px; max-width: var(--page); height: 60px; margin: 0 auto; padding: 0 12px 0 16px; }
 .brand { display: inline-flex; align-items: center; gap: 9px; font-family: var(--serif); font-size: 22px; font-weight: 600; letter-spacing: -.02em; text-decoration: none; }
 .brand-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: var(--text); color: var(--bg); }
-.tabs { display: none; }
 .topbar-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .topbar-upload { display: none; }
 .search-field {
@@ -143,7 +142,6 @@ main:focus { outline: none; }
 .search-field input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); }
 .search-field input::-webkit-search-cancel-button { display: none; }
 .topbar.searching .brand, .topbar.searching .theme-slot { display: none; }
-.topbar.searching .topbar-actions { flex: 1; min-width: 0; }
 .topbar.searching .search-field { flex: 1; min-width: 0; }
 
 .bottom-nav {
@@ -159,10 +157,8 @@ main:focus { outline: none; }
   transition: background .2s, color .2s;
 }
 .nav-item.active { background: var(--surface-2); color: var(--text); }
-.bottom-nav .nav-item:first-child { order: 1; }
 .fab { order: 2; display: grid; place-items: center; width: 52px; height: 52px; border: 0; border-radius: 50%; background: var(--accent); color: var(--on-accent); box-shadow: 0 6px 18px rgb(58 87 214 / .35); transition: transform .2s var(--ease); }
 .fab:active { transform: scale(.9) rotate(90deg); }
-.bottom-nav .nav-item:last-of-type { order: 3; }
 
 /* ============ page & hero (centered) ============ */
 .page { max-width: var(--page); margin: 0 auto; padding: 8px 12px calc(110px + env(safe-area-inset-bottom)); }
@@ -520,16 +516,9 @@ main:focus { outline: none; }
 
 /* ============ ≥ 900px: desktop ============ */
 @media (min-width: 900px) {
-  .topbar-inner { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
-  .tabs { display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: var(--surface-2); }
-  .tabs .nav-item { min-width: 0; height: 40px; padding: 0 18px; }
-  .tabs .nav-item.active { background: var(--surface); box-shadow: 0 1px 3px rgb(0 0 0 / .1); }
-  .topbar-actions { justify-self: end; }
   .topbar-upload { display: inline-flex; min-height: 42px; padding: 0 18px; font-size: 14px; }
   .topbar.searching .brand { display: inline-flex; }
   .topbar.searching .theme-slot { display: inline-flex; }
-  .topbar.searching .search-field { flex: 0 1 280px; min-width: 140px; }
-  .topbar.searching .topbar-actions { justify-self: stretch; justify-content: flex-end; margin-left: 0; }
   .bottom-nav { display: none; }
   .page { padding-bottom: 72px; }
   .album-grid { --cols: 4; --gx: 36px; row-gap: 48px; }
@@ -657,23 +646,11 @@ main:focus { outline: none; }
 /* All library destinations remain reachable on touch screens. */
 .bottom-nav { width: min(380px, calc(100% - 24px)); justify-content: space-between; }
 .bottom-nav .nav-item { flex: 1; min-width: 0; height: 52px; padding: 4px 8px; flex-direction: column; gap: 3px; font-size: 11px; }
-.bottom-nav .nav-item:first-child { order: 0; }
-.bottom-nav .nav-item:last-of-type { order: 1; }
-.bottom-nav .nav-item[href="/sharing"] { order: 2; }
 .bottom-nav .fab { order: 3; flex-shrink: 0; width: 48px; height: 48px; }
 .dialog .field, .dialog fieldset { min-width: 0; }
 .dialog input, .dialog select, .dialog textarea { max-width: 100%; }
 .share-link-row strong { min-width: 0; overflow-wrap: anywhere; }
 .dialog-actions .button { white-space: normal; }
-@media (min-width: 900px) and (max-width: 1100px) {
-  .topbar-inner { gap: 8px; }
-  .tabs .nav-item { min-width: 0; padding: 0 12px; }
-  /* Keep the logo mark but give the search field the wordmark's room. */
-  .topbar.searching .topbar-inner { grid-template-columns: auto auto minmax(0, 1fr); }
-  .topbar.searching .brand > span:last-child { display: none; }
-  .topbar.searching { overflow: visible; }
-}
-
 /* Album cover: badge on the tile, highlighted star in the viewer. */
 .cover-badge { position: absolute; left: 8px; bottom: 8px; z-index: 1; display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; background: rgb(0 0 0 / .55); color: #fff; font-size: 11px; font-weight: 700; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); pointer-events: none; }
 .icon-button.is-cover:disabled { color: #f5c542; opacity: 1; }
@@ -912,3 +889,63 @@ main:has(.selection-bar) { padding-bottom: calc(180px + env(safe-area-inset-bott
   .trash-list, .album-sharing { max-width: 960px; }
 }
 @media (min-width: 1500px) { .album-grid { --cols: 6; } }
+
+/* ============ app shell: top bar with search, side menu, edge-to-edge photos ============ */
+.topbar-start { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.app-shell .topbar-inner { max-width: none; padding-left: 8px; }
+.app-shell .topbar.searching .topbar-upload { display: none; }
+.side-menu { display: flex; flex-direction: column; gap: 2px; }
+.side-link {
+  display: flex; align-items: center; gap: 18px; min-height: 48px; padding: 0 20px; border-radius: 999px;
+  color: var(--text); font-size: 14px; font-weight: 500; text-decoration: none; transition: background .15s;
+}
+.side-link svg { flex: none; color: var(--muted); }
+.side-link:hover { background: var(--surface-2); }
+.side-link.active { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
+.side-link.active svg { color: inherit; }
+.side-link:focus-visible { outline-offset: -3px; }
+.side-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-heading { margin: 16px 20px 6px; color: var(--muted); font-size: 12px; font-weight: 600; }
+
+.side-drawer {
+  width: min(300px, calc(100vw - 56px)); height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; overflow-y: auto;
+  border: 0; border-radius: 0 22px 22px 0; background: var(--surface); color: var(--text); box-shadow: var(--shadow-lift);
+}
+.side-drawer[open] { animation: drawer-in .25s var(--ease); }
+.side-drawer::backdrop { background: rgb(0 0 0 / .45); animation: fade .2s; }
+.side-drawer .side-menu { min-height: 100%; padding: calc(8px + env(safe-area-inset-top)) 12px calc(16px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); }
+.side-drawer-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; padding-left: 20px; font-family: var(--serif); font-size: 22px; }
+.side-drawer-head strong { font-weight: 600; }
+@keyframes drawer-in { from { transform: translateX(-100%); } }
+
+/* Photos sit close together, with the date as a plain heading. */
+.group-heading { margin: 0 0 10px; color: var(--text); font-size: 14px; letter-spacing: 0; }
+.group-heading::after { display: none; }
+.date-group { margin: 0 0 28px; }
+.justified .media-tile { border-radius: 4px; }
+.justified .media-tile.media-selected { outline-offset: -3px; }
+
+@media (min-width: 900px) {
+  .app-shell { --side: 256px; }
+  .app-shell.menu-collapsed { --side: 80px; }
+  .app-shell .topbar { background: var(--bg); }
+  .app-shell .topbar-inner { gap: 16px; padding: 0 20px 0 18px; }
+  .app-shell .topbar-start { flex: none; width: 222px; }
+  .app-shell .search-field { flex: 1 1 auto; max-width: 720px; height: 48px; padding: 0 6px 0 18px; gap: 12px; border-color: transparent; background: var(--surface-2); animation: none; }
+  .app-shell .search-field:focus-within { border-color: var(--border); background: var(--surface); box-shadow: var(--shadow); }
+  .app-shell .topbar.searching .topbar-upload { display: inline-flex; }
+  .app-shell > .side-menu {
+    position: fixed; top: calc(69px + env(safe-area-inset-top)); bottom: 0; left: 0; z-index: 15; width: var(--side); padding: 12px 12px 24px;
+    overflow: hidden auto; transition: width .2s var(--ease);
+  }
+  .app-shell > .page { max-width: none; margin: 0 0 0 var(--side); padding-left: 16px; padding-right: 24px; transition: margin-left .2s var(--ease); }
+  .menu-collapsed > .side-menu .side-link { gap: 0; padding: 0 17px; }
+  .menu-collapsed > .side-menu .side-label { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  .menu-collapsed > .side-menu .side-heading { height: 1px; margin: 10px 14px; overflow: hidden; background: var(--border); }
+  /* Floating bars centre on the page, not the window. */
+  .app-shell .selection-bar { left: calc(50% + var(--side) / 2); width: min(760px, calc(100% - var(--side) - 48px)); }
+  .app-shell > .toast { left: calc(50% + var(--side) / 2); }
+  /* A scaled or lifted tile would overlap its close neighbours. */
+  .justified .media-tile:hover { transform: none; box-shadow: none; }
+}
+@media (prefers-reduced-motion: reduce) { .side-drawer::backdrop { animation: none; } }
